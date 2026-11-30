@@ -52,6 +52,9 @@ Rules: copy every value EXACTLY as written in the text (same words, same price f
 For each sale also copy the sentence or caption it came from as "quote", exactly.
 Reply JSON only: {"sales":[{"cardName":string,"priceText":string,"year":string|null,"grade":string|null,"saleDate":string|null,"quote":string,"url":string|null}]}`;
 
+/** Lower-case, drop markdown marks and collapse spaces so a quote matches the page text it came from. */
+const norm = (t: string) => t.toLowerCase().replace(/\]\([^)]*\)|[*_`#>\[\]]/g, " ").replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim();
+
 type Ctx = { today: string; postedToday: number; log: any[]; manual: boolean };
 
 /** Extracts sales from one source document, verifies each against its text and posts new ones. */
@@ -70,9 +73,12 @@ async function processDoc(doc: Doc, ctx: Ctx) {
     if (!capOk()) break;
     const check = verifySale(f, text);
     if (doc.news && !isRecentSale(f.saleDate, new Date())) { ctx.log.push({ source: doc.url, card: f.cardName, rejected: "no recent sale date" }); continue; }
-    if (!check.ok || !f.quote || !text.toLowerCase().includes(f.quote.toLowerCase().slice(0, 40))) { ctx.log.push({ source: doc.url, card: f.cardName, rejected: check.reason ?? "quote not in source" }); continue; }
+    if (!check.ok || !f.quote || !norm(text).includes(norm(f.quote).slice(0, 40))) { ctx.log.push({ source: doc.url, card: f.cardName, rejected: check.reason ?? "quote not in source" }); continue; }
     const sourceId = saleSourceId(f);
-    const { data: dup } = await db.from("blog_posts").select("id, slug").eq("source_id", sourceId).maybeSingle();
+    const { data: dupId } = await db.from("blog_posts").select("id, slug").eq("source_id", sourceId).maybeSingle();
+    // Same sale reported with slightly different wording: same price at the same source.
+    const { data: dupSrc } = await db.from("blog_posts").select("id, slug").eq("kind", "sale").eq("source_url", doc.url).ilike("title", `%sells for ${f.priceText.replace(/[%_]/g, "")}%`).limit(1).maybeSingle();
+    const dup = dupId ?? dupSrc;
     if (dup) { ctx.log.push({ source: doc.url, card: f.cardName, duplicate: dup.slug }); continue; }
     const game = tcgGame(`${f.cardName} ${f.quote}`) ?? tcgGame(text)!;
     const sourceUrl = doc.fixedUrl ? doc.url : f.url && /^https:\/\/(www\.)?(goldin\.co|x\.com|twitter\.com|instagram\.com)\//.test(f.url) ? f.url : doc.url;
@@ -83,7 +89,7 @@ async function processDoc(doc: Doc, ctx: Ctx) {
     if (rows?.length === 1) pc = { id: rows[0].id, name: rows[0].product_name, set: rows[0].console_name, cents: rows[0].loose_price, gradedCents: rows[0].graded_price };
 
     const what = [f.year, f.cardName, f.grade].filter(Boolean).join(" ");
-    const short = f.cardName.length > 70 ? f.cardName.slice(0, 70).replace(/\s+\S*$/, "") + "…" : f.cardName;
+    const short = f.cardName.length > 110 ? f.cardName.slice(0, 110).replace(/\s+\S*$/, "") + "…" : f.cardName;
     const title = `${short} sells for ${f.priceText} at Goldin`;
     const summary = `Goldin reported that ${what} sold for ${f.priceText}${f.saleDate ? ` (${f.saleDate})` : ""}. Here are the details as reported, with a link to the original.`;
     const sections = [{ type: "sale", heading: "The sale", items: [{ name: what, priceText: f.priceText, cents: priceCents(f.priceText), saleDate: f.saleDate ?? null, quote: f.quote, source: doc.label }] },

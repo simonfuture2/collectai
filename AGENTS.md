@@ -24,8 +24,8 @@
 - Shop Partner Program rules (slug/code, buy offer, 12-month revenue window, staff Pro) live in src/lib/partnerShops.ts with tests; SQL mirrors (partner_create_from_lead on the partner_onboarding stage, partner_sync_user_pro, partner_stats, partner_revenue_report) enforce them, and staff Pro only ever touches rows it marked billing_source=partner so Stripe plans stay untouched.
 - Deliverability thresholds (inbox bounce/complaint pause, broadcast spam pause, cold-domain rule) live in supabase/functions/_shared/deliverability.ts with tests (re-exported by src/lib/deliverability.ts); deliverability_enforce_inbox() mirrors the inbox rule in SQL and all bounce/complaint events land in email_events so every pause decision reads one log.
 - Connected cold Gmail inboxes send via gmail-cold-send (claims with agent_claim_approved_emails, rows for unconnected inboxes go back to n8n) and are read by gmail-inbox-scan; bounce/auto-reply parsing lives in supabase/functions/_shared/gmailRules.ts with tests, and each sending_accounts row names its connection secret so more inboxes are just new rows.
-- Grading webinar (/webinar/grading): leads via lead-magnet guide "webinar_grading"; video URL only in src/lib/webinar.ts.
+- Webinar (/webinar/grading): lead-magnet guide "webinar_grading"; video URL only in src/lib/webinar.ts.
 - Photo rules per scan type (price = front only; collection/insight/grading = front and back) live in src/lib/scanPhotos.ts with tests; price-check-save and reanalyze-card (hasBothSides) enforce them server-side; cards.back_image_url holds the back path.
-- Weekly blog (blog-weekly): pricecharting_catalog only; rules in _shared/blogRules.ts; AI writes title/intro only.
-- Sale news (blog-sales-watch): only non-PriceCharting posts; facts must appear in cited source (_shared/saleNewsRules.ts, tests).
+- Weekly blog (blog-weekly): pricecharting_catalog only; _shared/blogRules.ts; AI writes title/intro only.
+- Sale news (blog-sales-watch): only non-PriceCharting posts; facts must appear in cited source (_shared/saleNewsRules.ts, tests). Admin link/caption posts use the same function and checks.
 - Touch collection capture: components/scan/CollectionCapture.tsx + lib/captureFlow.ts (tests); pickBackPhoto attaches its input to the page (iPhone).
