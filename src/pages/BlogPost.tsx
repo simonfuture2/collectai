@@ -8,8 +8,8 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { usd } from "@/lib/blogRules";
 
-type Item = { id?: number; name?: string; set?: string; cents?: number; prevCents?: number; pct?: number; releaseDate?: string };
-type Section = { type: "cards" | "movers" | "sets"; heading: string; items: Item[] };
+type Item = { id?: number; name?: string; set?: string; cents?: number; prevCents?: number; pct?: number; releaseDate?: string; priceText?: string; saleDate?: string | null; quote?: string; source?: string; gradedCents?: number | null };
+type Section = { type: "cards" | "movers" | "sets" | "sale"; heading: string; items: Item[] };
 
 const BlogPost = () => {
   const { slug = "" } = useParams();
@@ -19,7 +19,7 @@ const BlogPost = () => {
   const { data: post, isLoading } = useQuery({
     queryKey: ["blog_post", slug],
     queryFn: async () => {
-      const { data, error } = await supabase.from("blog_posts").select("id, slug, title, summary, week_start, sections, status, created_at").eq("slug", slug).maybeSingle();
+      const { data, error } = await supabase.from("blog_posts").select("id, slug, title, summary, week_start, sections, status, created_at, kind, source_url").eq("slug", slug).maybeSingle();
       if (error) throw error;
       return data;
     },
@@ -69,7 +69,17 @@ const BlogPost = () => {
         </div>
       )}
       <p className="text-lg text-foreground">{post.summary}</p>
-      {sections.map((s) => (
+      {post.kind === "sale" && sections.filter((s) => s.type === "sale").map((s) => s.items.map((it, i) => (
+        <div key={i} className="not-prose space-y-2 rounded-xl border border-border p-4">
+          <p className="text-xs font-semibold uppercase tracking-wide text-primary">Sale news</p>
+          <p className="font-display text-2xl font-bold text-foreground">{it.priceText}</p>
+          <p className="font-medium text-foreground">{it.name}</p>
+          {it.saleDate && <p className="text-xs text-muted-foreground">Sold {it.saleDate}</p>}
+          {it.quote && <blockquote className="border-l-2 border-primary/50 pl-3 text-sm italic text-muted-foreground">"{it.quote}"</blockquote>}
+          {post.source_url && <a href={post.source_url} target="_blank" rel="noopener noreferrer" className="text-sm text-primary underline">Source: {it.source ?? "Goldin"}</a>}
+        </div>
+      )))}
+      {sections.filter((s) => s.type !== "sale").map((s) => (
         <section key={s.heading} className="not-prose space-y-3">
           <h2 className="font-display text-xl font-bold text-foreground">{s.heading}</h2>
           <ul className="divide-y divide-border rounded-xl border border-border">
@@ -93,7 +103,8 @@ const BlogPost = () => {
           </ul>
         </section>
       ))}
-      <p className="text-xs text-muted-foreground">Prices are ungraded values from PriceCharting at the time of writing. This post was put together automatically from that data.</p>
+      {post.kind === "sale" ? <p className="text-xs text-muted-foreground">Sale details are copied from the source linked above. Any "worth today" value is the ungraded PriceCharting price at the time of writing. This post was put together automatically.</p> :
+      <p className="text-xs text-muted-foreground">Prices are ungraded values from PriceCharting at the time of writing. This post was put together automatically from that data.</p>}
       <div className="not-prose flex gap-3">
         <Link to="/scan?mode=price"><Button>Check your card's value free</Button></Link>
         <Link to="/blog"><Button variant="outline">All posts</Button></Link>

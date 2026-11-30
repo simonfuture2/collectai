@@ -729,9 +729,12 @@ export type Database = {
           created_at: string
           game: string
           id: string
+          kind: string
           sections: Json
           slug: string
           snapshot: Json
+          source_id: string | null
+          source_url: string | null
           status: string
           summary: string
           title: string
@@ -741,9 +744,12 @@ export type Database = {
           created_at?: string
           game: string
           id?: string
+          kind?: string
           sections?: Json
           slug: string
           snapshot?: Json
+          source_id?: string | null
+          source_url?: string | null
           status?: string
           summary: string
           title: string
@@ -753,13 +759,46 @@ export type Database = {
           created_at?: string
           game?: string
           id?: string
+          kind?: string
           sections?: Json
           slug?: string
           snapshot?: Json
+          source_id?: string | null
+          source_url?: string | null
           status?: string
           summary?: string
           title?: string
           week_start?: string
+        }
+        Relationships: []
+      }
+      blog_sources: {
+        Row: {
+          created_at: string
+          enabled: boolean
+          id: string
+          last_checked_at: string | null
+          last_error: string | null
+          name: string
+          url: string
+        }
+        Insert: {
+          created_at?: string
+          enabled?: boolean
+          id?: string
+          last_checked_at?: string | null
+          last_error?: string | null
+          name: string
+          url: string
+        }
+        Update: {
+          created_at?: string
+          enabled?: boolean
+          id?: string
+          last_checked_at?: string | null
+          last_error?: string | null
+          name?: string
+          url?: string
         }
         Relationships: []
       }

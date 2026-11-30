@@ -225,6 +225,13 @@
       "when": 1796046361190,
       "tag": "0031_blog_posts",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1796061004995,
+      "tag": "0032_blog_sale_news",
+      "breakpoints": true
     }
   ]
 }
