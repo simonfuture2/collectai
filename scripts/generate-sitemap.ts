@@ -2,6 +2,7 @@
 import { writeFileSync } from "fs";
 import { resolve } from "path";
 import { createClient } from "@supabase/supabase-js";
+import { GRADING_GUIDES } from "../src/lib/gradingGuides";
 
 const BASE_URL = "https://mycollectai.com";
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL || "https://irncxwszrawrndsdaqel.supabase.co";
@@ -13,6 +14,8 @@ interface SitemapEntry {
   path: string;
   changefreq?: "always" | "hourly" | "daily" | "weekly" | "monthly" | "yearly" | "never";
   priority?: string;
+  /** Only from a real page-specific date; never build time. */
+  lastmod?: string;
 }
 
 const staticEntries: SitemapEntry[] = [
@@ -26,6 +29,10 @@ const staticEntries: SitemapEntry[] = [
   { path: "/price-check", changefreq: "monthly", priority: "0.9" },
   { path: "/partners", changefreq: "monthly", priority: "0.6" },
   { path: "/free-guide", changefreq: "monthly", priority: "0.6" },
+  { path: "/blog", changefreq: "weekly", priority: "0.8" },
+  { path: "/webinar/grading", changefreq: "monthly", priority: "0.7" },
+  { path: "/grading", changefreq: "monthly", priority: "0.7" },
+  ...GRADING_GUIDES.filter((g) => g.status === "live").map((g) => ({ path: `/grading/${g.slug}`, changefreq: "monthly" as const, priority: "0.6" })),
   { path: "/install", changefreq: "monthly", priority: "0.5" },
   { path: "/auth", changefreq: "yearly", priority: "0.4" },
   { path: "/terms", changefreq: "yearly", priority: "0.3" },
@@ -50,6 +57,21 @@ async function fetchDynamicEntries(): Promise<SitemapEntry[]> {
     for (const l of listings ?? []) {
       dynamic.push({ path: `/marketplace/${l.id}`, changefreq: "daily", priority: "0.7" });
     }
+
+    // Published blog posts (weekly recaps and sale news).
+    const { data: posts } = await supabase
+      .from("blog_posts")
+      .select("slug, created_at")
+      .eq("status", "published")
+      .order("created_at", { ascending: false })
+      .limit(5000);
+    for (const p of posts ?? []) {
+      dynamic.push({ path: `/blog/${p.slug}`, changefreq: "monthly", priority: "0.6", lastmod: String(p.created_at).slice(0, 10) });
+    }
+
+    // Active partner shop pages (non-active ones are noindex).
+    const { data: shops } = await supabase.from("partner_shops").select("slug").eq("status", "active").limit(1000);
+    for (const sh of shops ?? []) dynamic.push({ path: `/s/${sh.slug}`, changefreq: "monthly", priority: "0.5" });
 
     // Public collector profiles.
     const { data: profiles } = await supabase
@@ -78,6 +100,7 @@ const xml = [
     [
       `  <url>`,
       `    <loc>${BASE_URL}${e.path}</loc>`,
+      e.lastmod ? `    <lastmod>${e.lastmod}</lastmod>` : null,
       e.changefreq ? `    <changefreq>${e.changefreq}</changefreq>` : null,
       e.priority ? `    <priority>${e.priority}</priority>` : null,
       `  </url>`,

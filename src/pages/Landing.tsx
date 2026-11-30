@@ -72,7 +72,7 @@ const Landing = () => {
         description="Scan any trading card – Pokémon, One Piece, Magic, Yu-Gi-Oh!, Lorcana or sports – and get the card, condition and value from real sold comps in seconds. Try it free."
         path="/"
         jsonLd={[
-          { "@context": "https://schema.org", "@type": "WebSite", name: "MyCollectAI", url: "https://mycollectai.com/" },
+          { "@context": "https://schema.org", "@type": "WebSite", name: "MyCollectAI", alternateName: ["MyCollectAi", "My Collect AI", "MyCollect AI", "Collect AI"], url: "https://mycollectai.com/" },
           {
             "@context": "https://schema.org", "@type": "FAQPage",
             mainEntity: FAQS.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })),
@@ -96,6 +96,9 @@ const Landing = () => {
               <DropdownMenuItem asChild><Link to="/grading">Grading Guides</Link></DropdownMenuItem>
               <DropdownMenuItem asChild><Link to="/how-it-works">How It Works</Link></DropdownMenuItem>
               <DropdownMenuItem asChild><Link to="/faq">FAQ</Link></DropdownMenuItem>
+              <DropdownMenuItem asChild><Link to="/blog">What's New in TCG</Link></DropdownMenuItem>
+              <DropdownMenuItem asChild><Link to="/grading">Grading Guides</Link></DropdownMenuItem>
+              <DropdownMenuItem asChild><Link to="/webinar/grading">Free Grading Webinar</Link></DropdownMenuItem>
               <DropdownMenuItem asChild><Link to="/verify">Verify a certificate</Link></DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -124,6 +127,8 @@ const Landing = () => {
                 <Link to="/verify" className="text-base text-foreground hover:text-primary transition-colors">Verify a certificate</Link>
                 <Link to="/partners" className="text-base text-foreground hover:text-primary transition-colors">Partners</Link>
                 <Link to="/faq" className="text-base text-foreground hover:text-primary transition-colors">FAQ</Link>
+                <Link to="/blog" className="text-base text-foreground hover:text-primary transition-colors">What's New in TCG</Link>
+                <Link to="/grading" className="text-base text-foreground hover:text-primary transition-colors">Grading Guides</Link>
                 <Link to="/pricing" className="text-base text-foreground hover:text-primary transition-colors">Pricing</Link>
                 {!isAndroidApp() && <Link to="/marketplace" className="text-base text-foreground hover:text-primary transition-colors">Marketplace</Link>}
                 <Link to="/auth"><Button variant="outline" className="w-full">Sign In</Button></Link>
@@ -144,6 +149,7 @@ const Landing = () => {
                 Pokémon · One Piece · Magic · Yu-Gi-Oh! · Sports · and more
               </p>
               <h1 className="text-4xl md:text-6xl font-display font-bold mb-4 leading-tight">
+                <span className="block text-base md:text-lg font-semibold tracking-wide text-muted-foreground mb-2">MyCollectAI</span>
                 Scan any card. <span className="text-gradient-primary">Know what it's worth.</span>
               </h1>
               <p className="text-lg text-muted-foreground mb-8 max-w-md mx-auto md:mx-0">
