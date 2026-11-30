@@ -69,3 +69,9 @@ export function isRecentSale(saleDate: string | null | undefined, now: Date): bo
 
 /** Only announcements that come from Goldin, directly or as reported by a news site. */
 export const mentionsGoldin = (text: string) => /\bgoldin\b/i.test(text);
+
+/** Shortcode of an Instagram post/reel link, or null when the link isn't one. */
+export function instagramShortcode(url: string): string | null {
+  const m = /^https:\/\/(?:www\.)?instagram\.com\/(?:[\w.]+\/)?(?:p|reel)\/([\w-]{5,})/i.exec(url.trim());
+  return m ? m[1] : null;
+}

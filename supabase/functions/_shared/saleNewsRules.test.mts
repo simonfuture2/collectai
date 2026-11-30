@@ -40,3 +40,12 @@ test("only Goldin sales", () => {
   assert.equal(mentionsGoldin("PWCC sold a Charizard"), false);
   assert.equal(mentionsGoldin("Goldin's Fall TCG Elite Auction"), true);
 });
+
+import { instagramShortcode } from "./saleNewsRules.ts";
+test("instagram post links are recognised; a pasted caption without the price is refused", () => {
+  assert.equal(instagramShortcode("https://www.instagram.com/p/DAbc123xyz/?igsh=1"), "DAbc123xyz");
+  assert.equal(instagramShortcode("https://instagram.com/goldin/reel/C9zz_-11/"), "C9zz_-11");
+  assert.equal(instagramShortcode("https://www.instagram.com/goldin/"), null);
+  const caption = "SOLD 🔥 1999 Pokemon Japanese Best Photo Contest Squirtle CGC 9 realized at Goldin";
+  assert.equal(verifySale({ cardName: "Best Photo Contest Squirtle", priceText: "$2.44 million" }, caption).ok, false);
+});
