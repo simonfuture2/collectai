@@ -13,6 +13,8 @@ import { Sheet, SheetContent, SheetTrigger, SheetTitle } from "@/components/ui/s
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuLabel } from "@/components/ui/dropdown-menu";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import Footer from "@/components/Footer";
+import { useQuery } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
 import HomeVideoBackground from "@/components/HomeVideoBackground";
 import { trackAgentEvent } from "@/lib/agentRef";
 import ScanDemo, { type ScanDemoHandle } from "@/components/ScanDemo";
@@ -64,6 +66,15 @@ const Landing = () => {
     demoWrapRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
     demoRef.current?.openPicker();
   };
+
+  const { data: latestPosts } = useQuery({
+    queryKey: ["blog_posts_latest"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("blog_posts").select("slug, title, kind, created_at").eq("status", "published").order("created_at", { ascending: false }).limit(3);
+      if (error) throw error;
+      return data;
+    },
+  });
 
   return (
     <div className="min-h-screen bg-background">
@@ -347,6 +358,32 @@ const Landing = () => {
             </motion.div>
           </motion.div>
         </motion.div>
+
+        {/* Free grading webinar */}
+        <motion.section {...inView} variants={fadeUp} className="mt-24 max-w-4xl mx-auto rounded-3xl border border-primary/30 bg-card p-8 md:p-12 text-center">
+          <p className="text-xs font-semibold uppercase tracking-wide text-primary mb-2">Free training</p>
+          <h2 className="text-2xl md:text-4xl font-display font-bold mb-3">Is your card worth grading?</h2>
+          <p className="text-muted-foreground mb-6 max-w-xl mx-auto">Watch our free grading webinar with TAG: check raw and graded value first, spot what could hold the grade back, and decide if it's worth the fee.</p>
+          <Link to="/webinar/grading"><Button size="lg" className="gradient-primary text-primary-foreground rounded-xl px-8">Watch the free webinar</Button></Link>
+        </motion.section>
+
+        {/* Latest blog posts */}
+        {latestPosts && latestPosts.length > 0 && (
+          <motion.section {...inView} variants={fadeUp} className="mt-24 max-w-5xl mx-auto">
+            <div className="flex items-end justify-between mb-6 gap-4">
+              <h2 className="text-2xl md:text-4xl font-display font-bold">What's new in TCG</h2>
+              <Link to="/blog" className="text-sm font-medium text-primary underline underline-offset-4 shrink-0">See all posts</Link>
+            </div>
+            <div className="grid gap-4 md:grid-cols-3">
+              {latestPosts.map((p) => (
+                <Link key={p.slug} to={`/blog/${p.slug}`} className="block rounded-2xl border border-border bg-card p-5 hover:border-primary/50 transition-colors">
+                  <p className="text-xs text-muted-foreground mb-1">{p.kind === "sale" ? "Sale news" : "Weekly recap"} · {p.created_at.slice(0, 10)}</p>
+                  <h3 className="font-display font-semibold line-clamp-3">{p.title}</h3>
+                </Link>
+              ))}
+            </div>
+          </motion.section>
+        )}
 
         {/* Final CTA */}
         <motion.section {...inView} variants={fadeUp} className="mt-24 max-w-4xl mx-auto rounded-3xl gradient-primary p-10 md:p-14 text-center">
