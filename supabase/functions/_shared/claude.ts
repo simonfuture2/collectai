@@ -8,7 +8,8 @@ export type ClaudeTask =
   | "QUICK_SCAN"
   | "DEMO_SCAN"
   | "IDENTIFY_FALLBACK"
-  | "SEALED_SUMMARY";
+  | "SEALED_SUMMARY"
+  | "BLOG_SUMMARY";
 
 interface ModelConfig {
   model: string;
@@ -25,6 +26,7 @@ export const MODELS: Record<ClaudeTask, ModelConfig> = {
   QUICK_SCAN: { model: env("CLAUDE_MODEL_QUICK") ?? "claude-sonnet-5-5", effort: "low", max_tokens: 4000 },
   DEMO_SCAN: { model: env("CLAUDE_MODEL_QUICK") ?? "claude-sonnet-5-5", effort: "low", max_tokens: 4000 },
   SEALED_SUMMARY: { model: env("CLAUDE_MODEL_SEALED") ?? "claude-sonnet-5-5", effort: "low", max_tokens: 1500 },
+  BLOG_SUMMARY: { model: env("CLAUDE_MODEL_BLOG") ?? "claude-sonnet-5-5", effort: "low", max_tokens: 1500 },
   IDENTIFY_FALLBACK: { model: env("CLAUDE_MODEL_IDENTIFY") ?? "claude-sonnet-5-5", effort: "low", max_tokens: 6000 },
 };
 

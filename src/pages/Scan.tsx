@@ -19,6 +19,7 @@ import UpgradeModal from "@/components/UpgradeModal";
 import ThemeToggle from "@/components/ThemeToggle";
 import SEO from "@/components/SEO";
 import CameraWarmup from "@/components/CameraWarmup";
+import CollectionCapture from "@/components/scan/CollectionCapture";
 import { cn } from "@/lib/utils";
 import BarcodeScanner from "@/components/sealed/BarcodeScanner";
 import { usePriceCheckAccess } from "@/hooks/use-price-check-access";
@@ -62,6 +63,9 @@ const Scan = () => {
   const [user, setUser] = useState<User | null>(null);
   const [slots, setSlots] = useState<ImageSlot[]>(DEFAULT_SLOTS);
   const [analyzing, setAnalyzing] = useState(false);
+  // Phones get the step-by-step camera for "Scan to Collection"; desktops keep the upload grid.
+  const [classicUpload, setClassicUpload] = useState(() =>
+    typeof window === "undefined" || !window.matchMedia?.("(pointer: coarse)").matches);
   const [scanDone, setScanDone] = useState(false);
   const [showUpgrade, setShowUpgrade] = useState(false);
   const [fastScan, setFastScan] = useState(false);
@@ -164,12 +168,13 @@ const Scan = () => {
     }
   };
 
-  const analyzeCard = async () => {
-    if (!hasImages) return;
-    if (isPrice) return runPriceCheck();
-    if (missingBack) {
+  const analyzeCard = async (override?: ImageSlot[] | unknown, opts?: { quiet?: boolean }): Promise<boolean> => {
+    const useSlots = Array.isArray(override) ? (override as ImageSlot[]) : filledSlots;
+    if (useSlots.length === 0) return false;
+    if (isPrice) { await runPriceCheck(); return false; }
+    if (!canSubmit(mode, itemType, useSlots.map((x) => x.id))) {
       toast({ title: "Add the back of the card", description: "Cards added to your collection need a front and back photo." });
-      return;
+      return false;
     }
 
     let allowed = canScan;
@@ -186,7 +191,7 @@ const Scan = () => {
 
     if (!allowed) {
       setShowUpgrade(true);
-      return;
+      return false;
     }
 
     let asking: number | null = null;
@@ -194,7 +199,7 @@ const Scan = () => {
       const n = Number(askingPrice.replace(/[^0-9.]/g, ""));
       if (!Number.isFinite(n) || n < 0) {
         toast({ title: "Check the asking price", description: "Enter a number like 45 or 45.50.", variant: "destructive" });
-        return;
+        return false;
       }
       asking = n;
     }
@@ -207,7 +212,7 @@ const Scan = () => {
     if (!accessToken || !user) {
       toast({ title: "Please sign in", description: "Your session isn't available. Sign in again to analyze cards.", variant: "destructive" });
       navigate("/auth");
-      return;
+      return false;
     }
 
     setAnalyzing(true);
@@ -220,7 +225,7 @@ const Scan = () => {
       if (!accessTokenFresh) throw new Error("You must be logged in to analyze.");
 
       const imageEntries: { label: string; url: string; filePath: string }[] = [];
-      for (const slot of filledSlots) {
+      for (const slot of useSlots) {
         const filePath = `${user.id}/${Date.now()}-${slot.id}-${slot.file!.name}`;
         const { error: uploadError } = await supabase.storage.from("card-images").upload(filePath, slot.file!);
         if (uploadError) throw uploadError;
@@ -257,17 +262,41 @@ const Scan = () => {
       if (mode === "collection") void trackAgentEvent("first_scan");
       setScanDone(true);
       refreshCredits();
-      toast({
+      if (!opts?.quiet) toast({
         title: data.duplicate ? "Card already in collection" : isInsight ? "Getting insights" : "Card uploaded!",
         description: data.duplicate ? undefined : "SI is identifying and pricing in the background.",
       });
-      navigate(data.duplicate ? `/card/${data.cardId}` : `/scan/reveal/${data.cardId}`);
+      if (!opts?.quiet) navigate(data.duplicate ? `/card/${data.cardId}` : `/scan/reveal/${data.cardId}`);
+      return true;
     } catch (error: any) {
       toast({ title: "Scan failed", description: error.message, variant: "destructive" });
+      return false;
     } finally {
       setAnalyzing(false);
     }
   };
+
+  // Camera-first capture hands over one or more front/back pairs.
+  const submitCaptured = async (cards: { front: File; back: File }[]) => {
+    const many = cards.length > 1;
+    for (let i = 0; i < cards.length; i++) {
+      const c = cards[i];
+      const ok = await analyzeCard([
+        { id: "front", label: "Front", file: c.front, preview: null },
+        { id: "back", label: "Back", file: c.back, preview: null },
+      ], { quiet: many });
+      if (!ok) {
+        if (i > 0) toast({ title: `${i} of ${cards.length} cards added`, description: "The rest weren't added. Try them again." });
+        return;
+      }
+    }
+    if (many) {
+      toast({ title: `${cards.length} cards added`, description: "SI is identifying and pricing them in the background." });
+      navigate("/collection");
+    }
+  };
+
+  const useCapture = mode === "collection" && itemType === "card" && !classicUpload;
 
   return (
     <div className="min-h-screen bg-background">
@@ -331,6 +360,13 @@ const Scan = () => {
         {isPrice && <PriceSessionTray />}
         {showWarmup && !isPrice ? (
           <CameraWarmup onContinue={dismissWarmup} onSkip={dismissWarmup} />
+        ) : useCapture ? (
+          <CollectionCapture
+            busy={analyzing}
+            onSubmit={submitCaptured}
+            onUseClassic={() => setClassicUpload(true)}
+            onPickOther={(t) => { setItemType(t); setClassicUpload(true); }}
+          />
         ) : (
           <div className="space-y-6">
             {!isPrice && <div role="radiogroup" aria-label="What are you scanning?" className="grid grid-cols-3 rounded-xl bg-muted p-1">
@@ -353,6 +389,12 @@ const Scan = () => {
                 </button>
               ))}
             </div>}
+
+            {mode === "collection" && itemType === "card" && (
+              <button type="button" onClick={() => setClassicUpload(false)} className="text-xs font-semibold text-primary hover:underline">
+                Use the step-by-step camera instead
+              </button>
+            )}
 
             <p className="text-muted-foreground text-sm">
               {isPrice
@@ -469,7 +511,7 @@ const Scan = () => {
                 </div>}
 
                 <Button
-                  onClick={analyzeCard}
+                  onClick={() => void analyzeCard()}
                   disabled={analyzing || (!isPrice && (creditsLoading || missingBack))}
                   className={cn("w-full py-6 text-lg", isInsight ? "bg-secondary text-secondary-foreground hover:bg-secondary/90" : "gradient-primary")}
                 >

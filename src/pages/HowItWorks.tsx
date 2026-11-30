@@ -19,6 +19,10 @@ import {
   TrendingUp,
   Lock,
   Sparkles,
+  Tag,
+  ScanLine,
+  Package,
+  PlayCircle,
 } from "lucide-react";
 
 const steps = [
@@ -197,9 +201,24 @@ const tips = [
   },
 ];
 
+const guides = [
+  { icon: Tag, title: "Price Check (free)", to: "/scan?mode=price", cta: "Check a price",
+    steps: ["Tap Scan and pick Price (free).", "Take one photo of the front.", "See the PriceCharting value in seconds. Nothing is saved unless you choose to."] },
+  { icon: Camera, title: "Scan to Collection", to: "/scan?mode=collection", cta: "Add a card",
+    steps: ["Pick Collection. The camera opens step by step.", "Take the front, flip the card, take the back.", "Check both photos and tap Add to collection. Got lots of photos? Upload them all at once: front, back, front, back."] },
+  { icon: ScanLine, title: "Live camera scanning", to: "/scan/live", cta: "Open live camera",
+    steps: ["Hold your phone over a card and keep it steady.", "It reads the card on its own. In collection mode it asks you to flip and scan the back.", "Keep going card after card."] },
+  { icon: Package, title: "Pack Rip", to: "/pack-rip", cta: "Open a pack",
+    steps: ["Pick the set and scan each card you pull.", "See your pack's total and your biggest hit.", "Tap Add back photo on each hit, then add them to your collection."] },
+  { icon: Star, title: "Grading", to: "/collection", cta: "Go to my collection",
+    steps: ["Open a card in your collection.", "Grading uses your original front and back photos, so both are needed.", "Get a condition estimate and see if grading is worth the fee."] },
+  { icon: PlayCircle, title: "Free grading webinar", to: "/webinar/grading", cta: "Watch the webinar",
+    steps: ["Learn how to check raw and graded value first.", "Spot what could hold a grade back.", "Decide if a card is worth sending in."] },
+];
+
 const HowItWorks = () => {
   return (
-    <LegalPageLayout title="How MyCollectAI Works" lastUpdated="June 2025">
+    <LegalPageLayout title="How MyCollectAI Works" lastUpdated="November 2026">
       <SEO
         title="How MyCollectAI Works – SI Card Grading in 5 Steps"
         description="From scan to seal in five steps: scan, SI grade, identify, value, and verify your trading cards with MyCollectAI."
@@ -212,6 +231,31 @@ const HowItWorks = () => {
         </p>
       </div>
 
+      {/* Feature guides */}
+      <div className="mb-20">
+        <h3 className="text-xl font-display font-bold text-foreground mb-6">Guides for every feature</h3>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {guides.map((g) => {
+            const Icon = g.icon;
+            return (
+              <Card key={g.title} className="border-border">
+                <CardContent className="p-5 space-y-3">
+                  <div className="flex items-center gap-3">
+                    <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center"><Icon className="w-5 h-5 text-primary" /></div>
+                    <h4 className="font-semibold text-foreground">{g.title}</h4>
+                  </div>
+                  <ol className="list-decimal pl-5 space-y-1 text-sm text-muted-foreground">
+                    {g.steps.map((st) => <li key={st}>{st}</li>)}
+                  </ol>
+                  <Link to={g.to} className="inline-block text-sm font-semibold text-primary hover:underline">{g.cta} →</Link>
+                </CardContent>
+              </Card>
+            );
+          })}
+        </div>
+      </div>
+
+      <h3 className="text-xl font-display font-bold text-foreground mb-8">From scan to seal</h3>
       {/* Steps */}
       <div className="space-y-16">
         {steps.map((step) => {

@@ -700,6 +700,69 @@ export type Database = {
           },
         ]
       }
+      blog_job_state: {
+        Row: {
+          id: number
+          last_result: Json | null
+          last_run_at: string | null
+          locked_until: string | null
+          paused_reason: string | null
+        }
+        Insert: {
+          id?: number
+          last_result?: Json | null
+          last_run_at?: string | null
+          locked_until?: string | null
+          paused_reason?: string | null
+        }
+        Update: {
+          id?: number
+          last_result?: Json | null
+          last_run_at?: string | null
+          locked_until?: string | null
+          paused_reason?: string | null
+        }
+        Relationships: []
+      }
+      blog_posts: {
+        Row: {
+          created_at: string
+          game: string
+          id: string
+          sections: Json
+          slug: string
+          snapshot: Json
+          status: string
+          summary: string
+          title: string
+          week_start: string
+        }
+        Insert: {
+          created_at?: string
+          game: string
+          id?: string
+          sections?: Json
+          slug: string
+          snapshot?: Json
+          status?: string
+          summary: string
+          title: string
+          week_start: string
+        }
+        Update: {
+          created_at?: string
+          game?: string
+          id?: string
+          sections?: Json
+          slug?: string
+          snapshot?: Json
+          status?: string
+          summary?: string
+          title?: string
+          week_start?: string
+        }
+        Relationships: []
+      }
       broadcast_recipients: {
         Row: {
           broadcast_id: string
@@ -3040,6 +3103,7 @@ export type Database = {
         Returns: Json
       }
       agent_unsubscribe: { Args: { p_lead_id: string }; Returns: undefined }
+      blog_job_acquire: { Args: never; Returns: boolean }
       can_manage_shop: { Args: { _shop: string }; Returns: boolean }
       can_run_shop: { Args: { _shop: string }; Returns: boolean }
       can_use_price_check: { Args: { _uid: string }; Returns: boolean }

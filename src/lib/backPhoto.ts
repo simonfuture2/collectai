@@ -1,16 +1,30 @@
 import { supabase } from "@/integrations/supabase/client";
 
-/** Opens the camera / photo picker for the back of a card. Must be called from a tap. */
+/**
+ * Opens the camera / photo picker for the back of a card. Must be called straight from a tap.
+ * The input is attached to the page before click(): iPhones ignore change events on detached inputs.
+ */
 export function pickBackPhoto(): Promise<File | null> {
   return new Promise((resolve) => {
     const input = document.createElement("input");
     input.type = "file";
     input.accept = "image/*";
     input.setAttribute("capture", "environment");
+    input.style.cssText = "position:fixed;left:-9999px;width:1px;height:1px;opacity:0";
+    document.body.appendChild(input);
     let done = false;
-    const finish = (f: File | null) => { if (!done) { done = true; resolve(f); } };
-    input.onchange = () => finish(input.files?.[0] ?? null);
+    const finish = (f: File | null) => {
+      if (done) return;
+      done = true;
+      window.removeEventListener("focus", onFocus);
+      input.remove();
+      resolve(f);
+    };
+    // Browsers without a "cancel" event: when the page regains focus with no file, treat it as cancelled.
+    const onFocus = () => setTimeout(() => { if (!input.files?.length) finish(null); }, 1500);
+    input.addEventListener("change", () => finish(input.files?.[0] ?? null));
     input.addEventListener("cancel", () => finish(null));
+    window.addEventListener("focus", onFocus);
     input.click();
   });
 }

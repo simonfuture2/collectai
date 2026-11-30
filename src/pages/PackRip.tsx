@@ -13,7 +13,7 @@ import SEO from "@/components/SEO";
 import UpgradeModal from "@/components/UpgradeModal";
 import { usePriceCheckAccess } from "@/hooks/use-price-check-access";
 import { useCredits } from "@/hooks/use-credits";
-import { takeBackPhoto } from "@/lib/backPhoto";
+import { pickBackPhoto, takeBackPhoto, uploadBackPhoto } from "@/lib/backPhoto";
 import { canAddPull, chaseHit, packSummary, priceOnlyCard, pullValue, sortedPulls, storedPulls, type PackPull } from "@/lib/packRip";
 import type { User } from "@supabase/supabase-js";
 const usd = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD" });
@@ -143,6 +143,8 @@ const PackRip = () => {
     } catch (e) { toast({ title: "Could not add every hit", description: message(e), variant: "destructive" }); }
     finally { lock.current = false; setBusy(null); }
   };
+  const [backBusy, setBackBusy] = useState<string | null>(null);
+  const [backFailed, setBackFailed] = useState<string | null>(null);
   const fullAnalysis = async (p: PackPull) => {
     if (lock.current) return;
     if (!isPro && credits < 1) { setShowUpgrade(true); return; }
@@ -168,12 +170,17 @@ const PackRip = () => {
   };
   const addBack = async (p: PackPull) => {
     if (!user || lock.current) return;
+    const file = await pickBackPhoto();
+    if (!file) return;
+    setBackBusy(p.priceCheckId);
     try {
-      const backPath = await takeBackPhoto(user.id);
-      if (!backPath) return;
+      const backPath = await uploadBackPhoto(user.id, file, file.name);
       const next = pulls.map(o => o.priceCheckId === p.priceCheckId ? { ...o, backPath } : o);
       await persist(next); setPulls(next);
-    } catch (e) { toast({ title: "Couldn't save the back photo", description: message(e), variant: "destructive" }); }
+    } catch (e) {
+      setBackFailed(p.priceCheckId);
+      toast({ title: "Couldn't upload the back photo", description: `${message(e)} Tap "Try again".`, variant: "destructive" });
+    } finally { setBackBusy(null); }
   };
   const remove = async (p: PackPull) => {
     if (lock.current) return; lock.current = true; setBusy(p.priceCheckId);
@@ -230,7 +237,7 @@ const PackRip = () => {
             </Link>
             {chaseHit(p, chase) && <span className="inline-flex items-center gap-1 text-xs font-semibold text-primary mt-1"><Sparkles className="w-3 h-3" />Chase hit</span>}
             {p.cardId && <p className="text-xs text-muted-foreground mt-1">In collection</p>}
-            {!p.backPath && <Button size="sm" className="mt-3 w-full px-1 text-xs" disabled={pending} onClick={() => addBack(p)}>Add back photo</Button>}
+            {!p.backPath && <Button size="sm" className="mt-3 w-full px-1 text-xs" disabled={pending || backBusy === p.priceCheckId} onClick={() => { setBackFailed(null); void addBack(p); }}>{backBusy === p.priceCheckId ? "Uploading…" : backFailed === p.priceCheckId ? "Try again" : "Add back photo"}</Button>}
             {p.backPath && !p.cardId && <p className="text-xs text-muted-foreground mt-1">Back photo added</p>}
             <Button variant="outline" size="sm" className="mt-2 w-full px-1 text-xs" disabled={pending || !p.selected || p.fullAnalysis} onClick={() => fullAnalysis(p)}>
               {busy === p.priceCheckId ? <Loader2 className="w-4 h-4 animate-spin" /> : p.fullAnalysis ? "Analysis requested" : `Full analysis · ${isPro ? "Free with Pro" : "1 credit"}`}

@@ -218,6 +218,13 @@
       "when": 1795186430330,
       "tag": "0030_card_back_photo",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1796046361190,
+      "tag": "0031_blog_posts",
+      "breakpoints": true
     }
   ]
 }

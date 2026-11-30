@@ -27,6 +27,8 @@ const Refund = lazy(() => import("./pages/Refund"));
 const FAQ = lazy(() => import("./pages/FAQ"));
 const About = lazy(() => import("./pages/About"));
 const HowItWorks = lazy(() => import("./pages/HowItWorks"));
+const Blog = lazy(() => import("./pages/Blog"));
+const BlogPost = lazy(() => import("./pages/BlogPost"));
 const AdminShell = lazy(() => import("./pages/admin/AdminShell"));
 const Reps = lazy(() => import("./pages/Reps"));
 const IdBakeoff = lazy(() => import("./pages/admin/IdBakeoff"));
@@ -155,6 +157,8 @@ const App = () => (
               <Route path="/watch" element={<Watch />} />
               <Route path="/about" element={<About />} />
               <Route path="/how-it-works" element={<HowItWorks />} />
+              <Route path="/blog" element={<Blog />} />
+              <Route path="/blog/:slug" element={<BlogPost />} />
               <Route path="/admin" element={<AdminShell />} />
               <Route path="/reps" element={<Reps />} />
               <Route path="/admin/id-bakeoff" element={<IdBakeoff />} />
