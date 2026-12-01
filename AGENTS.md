@@ -29,3 +29,5 @@
 - Weekly blog (blog-weekly): pricecharting_catalog only; _shared/blogRules.ts; AI writes title/intro only.
 - Sale news (blog-sales-watch): only non-PriceCharting posts; facts must appear in cited source (_shared/saleNewsRules.ts, tests). Admin link/caption posts use the same function and checks.
 - Touch collection capture: components/scan/CollectionCapture.tsx + lib/captureFlow.ts (tests); pickBackPhoto attaches its input to the page (iPhone).
+
+- Auth email links use authRedirectBase() (src/lib/authRedirect.ts): the Android origin isn't an allowed redirect.

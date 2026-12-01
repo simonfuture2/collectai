@@ -14,6 +14,7 @@ import comboGraphic from "@/assets/mycollectai-authentiseal-combo.png";
 import Footer from "@/components/Footer";
 import ThemeToggle from "@/components/ThemeToggle";
 import SEO from "@/components/SEO";
+import { authRedirectBase } from "@/lib/authRedirect";
 
 const Auth = () => {
   const [isLogin, setIsLogin] = useState(
@@ -66,13 +67,28 @@ const Auth = () => {
     return () => subscription.unsubscribe();
   }, [navigate, nextPath]);
 
+  const sendSignInLink = async () => {
+    if (!email) {
+      toast({ title: "Enter your email", description: "Type your email above, then tap the sign-in link button." });
+      return;
+    }
+    setLoading(true);
+    const { error } = await supabase.auth.signInWithOtp({
+      email,
+      options: { shouldCreateUser: false, emailRedirectTo: `${authRedirectBase()}${nextPath}` },
+    });
+    setLoading(false);
+    if (error) toast({ title: "Error", description: error.message, variant: "destructive" });
+    else toast({ title: "Sign-in link sent", description: "Check your inbox and tap the link to sign in." });
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     try {
       if (resetMode) {
         const { error } = await supabase.auth.resetPasswordForEmail(email, {
-          redirectTo: `${window.location.origin}/reset-password`,
+          redirectTo: `${authRedirectBase()}/reset-password`,
         });
         if (error) throw error;
         toast({ title: "Reset email sent", description: "Check your inbox for a password reset link." });
@@ -85,7 +101,7 @@ const Auth = () => {
         const { error } = await supabase.auth.signUp({
           email,
           password,
-          options: { emailRedirectTo: `${window.location.origin}${nextPath}`, data: { marketing_opt_in: marketingOptIn } },
+          options: { emailRedirectTo: `${authRedirectBase()}${nextPath}`, data: { marketing_opt_in: marketingOptIn } },
         });
         if (error) throw error;
         toast({ title: "Account created!", description: "Check your email to confirm your account." });
@@ -160,6 +176,17 @@ const Auth = () => {
                 {loading ? "Loading..." : resetMode ? "Send Reset Link" : isLogin ? "Sign In" : "Create Account"}
               </Button>
             </form>
+
+            {isLogin && !resetMode && (
+              <Button type="button" variant="ghost" className="w-full mt-2" disabled={loading} onClick={sendSignInLink}>
+                Email me a sign-in link instead
+              </Button>
+            )}
+            {isLogin && !resetMode && Capacitor.isNativePlatform() && (
+              <p className="mt-3 text-center text-xs text-muted-foreground">
+                Signed up with Google? Tap "Forgot password?" with that same Gmail to set a password, then sign in here.
+              </p>
+            )}
 
             {/* Google blocks its sign-in inside app web views, so the Android app offers email only. */}
             {!resetMode && !Capacitor.isNativePlatform() && (

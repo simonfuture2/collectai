@@ -20,6 +20,7 @@ import PartnerShopPanel from "./PartnerShopPanel";
 type Lead = Database["public"]["Tables"]["agent_leads"]["Row"];
 interface Account {
   user_id: string; email: string | null; display_name: string | null; signed_up_at: string | null; signup_ref: string | null;
+  sign_in_methods?: string[]; has_password?: boolean;
   plan: string; credits: number; scans: number; price_checks: number; last_active: string | null;
   purchases: { id: string; amount: number; type: string; description: string | null; created_at: string }[];
 }
@@ -28,6 +29,40 @@ interface Item { id: string; kind: string; text: string | null; meta?: Record<st
 const nice = (s: string) => s.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
 const blank = (s?: string | null) => (s && s.trim() ? s.trim() : null);
 const when = (d: string | null) => (d ? new Date(d).toLocaleString() : "—");
+
+function LoginHelp({ account }: { account: Account }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [temp, setTemp] = useState<string | null>(null);
+  const methods = account.sign_in_methods ?? [];
+  const run = async (action: "send_reset_email" | "send_magic_link" | "set_temp_password", ok: string) => {
+    if (action === "set_temp_password" && !confirm(`Set a new temporary password for ${account.email}? Their current password stops working.`)) return;
+    setBusy(action);
+    const { data, error } = await supabase.functions.invoke("admin-data", { body: { action, targetUserId: account.user_id } });
+    setBusy(null);
+    if (error || data?.error) { toast.error(data?.error ?? error?.message ?? "Failed"); return; }
+    if (data?.tempPassword) setTemp(data.tempPassword);
+    toast.success(ok);
+  };
+  return (
+    <div className="mt-2 rounded-lg bg-muted/40 p-3 space-y-2">
+      <p className="font-medium">Login help</p>
+      <p className="text-muted-foreground">
+        Signs in with: {methods.length ? methods.map((m) => (m === "email" ? "email + password" : nice(m))).join(", ") : "unknown"}
+        {account.has_password === false && " · no password set yet"}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="outline" disabled={!!busy} onClick={() => run("send_reset_email", "Password reset email sent")}>Send password reset email</Button>
+        <Button size="sm" variant="outline" disabled={!!busy} onClick={() => run("send_magic_link", "Sign-in link sent")}>Send sign-in link</Button>
+        <Button size="sm" variant="outline" disabled={!!busy} onClick={() => run("set_temp_password", "Temporary password set")}>Set temporary password</Button>
+      </div>
+      {temp && (
+        <p className="rounded bg-background p-2 font-mono text-xs break-all">
+          Temporary password (shown once): {temp}
+        </p>
+      )}
+    </div>
+  );
+}
 
 function iconFor(kind: string) {
   if (kind.includes("reply")) return MessageSquare;
@@ -134,6 +169,7 @@ export default function PersonDrawer({ leadId, userId, onClose, onSaved }: {
                   <span className="text-muted-foreground">Signed up</span><span>{when(account.signed_up_at)}</span>
                   <span className="text-muted-foreground">Last active</span><span>{when(account.last_active)}</span>
                 </div>
+                <LoginHelp account={account} />
                 <div>
                   <p className="text-muted-foreground mt-2">Purchases</p>
                   {account.purchases.length === 0 ? <p>None yet</p> : account.purchases.map((p) => (

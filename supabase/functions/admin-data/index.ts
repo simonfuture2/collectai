@@ -273,6 +273,8 @@ Deno.serve(async (req) => {
         account = {
           user_id: uid, email: u?.email ?? null, display_name: profileRes.data?.display_name ?? null,
           signed_up_at: profileRes.data?.created_at ?? u?.created_at ?? null, signup_ref: profileRes.data?.signup_ref ?? null,
+          sign_in_methods: Array.from(new Set((u?.identities ?? []).map((i: any) => i.provider))),
+          has_password: (u?.identities ?? []).some((i: any) => i.provider === "email"),
           plan: creditsRes.data?.plan ?? "free", credits: creditsRes.data?.credits ?? 0,
           scans: cardsRes.count ?? 0, price_checks: pcRes.count ?? 0, purchases: transRes.data ?? [], last_active: lastActive,
         };
@@ -299,6 +301,40 @@ Deno.serve(async (req) => {
       const email = lead?.email || account?.email;
       const suppressed = email ? !!(await adminClient.from("email_suppressions").select("email").eq("email", String(email).toLowerCase()).maybeSingle()).data : false;
       return new Response(JSON.stringify({ lead, account, timeline, suppressed }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+
+    // ─── LOGIN HELP (reset email, sign-in link, temporary password) ───
+    if (action === "send_reset_email" || action === "send_magic_link" || action === "set_temp_password") {
+      const { targetUserId } = body;
+      if (!isUuid(targetUserId)) {
+        return new Response(JSON.stringify({ error: "targetUserId required" }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
+      const { data: target, error: tErr } = await adminClient.auth.admin.getUserById(targetUserId);
+      const email = target?.user?.email;
+      if (tErr || !email) {
+        return new Response(JSON.stringify({ error: "User not found" }), { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
+      const site = "https://mycollectai.com";
+      const anon = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { auth: { persistSession: false } });
+      let tempPassword: string | null = null;
+      if (action === "send_reset_email") {
+        const { error } = await anon.auth.resetPasswordForEmail(email, { redirectTo: `${site}/reset-password` });
+        if (error) throw error;
+      } else if (action === "send_magic_link") {
+        const { error } = await anon.auth.signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: `${site}/dashboard` } });
+        if (error) throw error;
+      } else {
+        const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+        const bytes = crypto.getRandomValues(new Uint8Array(12));
+        tempPassword = Array.from(bytes, (b) => chars[b % chars.length]).join("");
+        const { error } = await adminClient.auth.admin.updateUserById(targetUserId, { password: tempPassword });
+        if (error) throw error;
+      }
+      await adminClient.from("credit_transactions").insert({
+        user_id: targetUserId, amount: 0, type: "admin_login_help",
+        description: `${action} by admin ${userData.user.email ?? userId}`,
+      });
+      return new Response(JSON.stringify({ success: true, email, tempPassword }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
 
     // ─── DELETE USER DATA ───

@@ -8,12 +8,15 @@ import { useToast } from "@/hooks/use-toast";
 import { KeyRound } from "lucide-react";
 import collectaiLogo from "@/assets/collectai-logo.png";
 import Footer from "@/components/Footer";
+import { authRedirectBase, isExpiredLinkHash } from "@/lib/authRedirect";
 
 const ResetPassword = () => {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [isRecovery, setIsRecovery] = useState(false);
+  const [expired, setExpired] = useState(false);
+  const [resendEmail, setResendEmail] = useState("");
   const navigate = useNavigate();
   const { toast } = useToast();
 
@@ -27,9 +30,10 @@ const ResetPassword = () => {
 
     // Also check URL hash for type=recovery
     const hash = window.location.hash;
-    if (hash.includes("type=recovery")) {
+    if (hash.includes("type=recovery") || new URLSearchParams(window.location.search).get("recovery") === "1") {
       setIsRecovery(true);
     }
+    if (isExpiredLinkHash(hash)) setExpired(true);
 
     return () => subscription.unsubscribe();
   }, []);
@@ -58,12 +62,29 @@ const ResetPassword = () => {
     }
   };
 
+  const resend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    const { error } = await supabase.auth.resetPasswordForEmail(resendEmail, {
+      redirectTo: `${authRedirectBase()}/reset-password`,
+    });
+    setLoading(false);
+    if (error) toast({ title: "Error", description: error.message, variant: "destructive" });
+    else toast({ title: "New link sent", description: "Open the newest email and tap the link once." });
+  };
+
   if (!isRecovery) {
     return (
       <div className="min-h-screen bg-background flex flex-col items-center justify-center p-4">
         <div className="text-center space-y-4">
           <h1 className="text-2xl font-display font-bold">Invalid Reset Link</h1>
-          <p className="text-muted-foreground">This link is invalid or has expired.</p>
+          <p className="text-muted-foreground">
+            {expired ? "This link has expired or was already used. Send yourself a new one:" : "This link is invalid or has expired. Send yourself a new one:"}
+          </p>
+          <form onSubmit={resend} className="flex gap-2 max-w-sm mx-auto">
+            <Input type="email" aria-label="Email" placeholder="you@example.com" value={resendEmail} onChange={(e) => setResendEmail(e.target.value)} required />
+            <Button type="submit" disabled={loading}>Send new link</Button>
+          </form>
           <Link to="/auth">
             <Button className="gradient-primary">Back to Sign In</Button>
           </Link>
