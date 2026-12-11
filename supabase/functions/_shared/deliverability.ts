@@ -39,7 +39,15 @@ export function coldDomainProblem(domain: string): string | null {
 export interface DnsCheck { spf: string | null; dmarc: string | null; dkimSelectors: string[]; mx: boolean }
 export interface DnsAdvice { spf: "ok" | "missing" | "weak"; dkim: "ok" | "missing"; dmarc: "ok" | "missing" | "none_policy"; fixes: string[] }
 
-export function adviseDns(c: DnsCheck): DnsAdvice {
+/** Free mailbox providers own their domain's DNS and authenticate mail themselves. */
+export const FREE_PROVIDER_DOMAINS = new Set(["gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "yahoo.com", "icloud.com"]);
+export function isFreeProviderDomain(domain: string): boolean {
+  return FREE_PROVIDER_DOMAINS.has(String(domain ?? "").trim().toLowerCase().replace(/\.$/, ""));
+}
+export const FREE_PROVIDER_NOTE = "Free mailbox: the provider (e.g. Google for Gmail) handles SPF, DKIM and DMARC for you, so there is nothing to set up. Keep daily volume low (about 20–30 cold emails). For more volume, move to a separate lookalike domain on Google Workspace, where you add these records yourself.";
+
+export function adviseDns(c: DnsCheck, domain = ""): DnsAdvice & { managed?: boolean } {
+  if (isFreeProviderDomain(domain)) return { spf: "ok", dkim: "ok", dmarc: "ok", fixes: [FREE_PROVIDER_NOTE], managed: true };
   const fixes: string[] = [];
   let spf: DnsAdvice["spf"] = "ok";
   if (!c.spf) { spf = "missing"; fixes.push("Add an SPF record (a TXT record starting with v=spf1) that lists your email provider, e.g. include:_spf.google.com for Gmail."); }

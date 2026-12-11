@@ -40,3 +40,12 @@ test("dns advice", () => {
   const a = adviseDns({ spf: "v=spf1 include:_spf.google.com ~all", dmarc: null, dkimSelectors: ["google"], mx: true });
   assert.equal(a.spf, "ok"); assert.equal(a.dmarc, "missing"); assert.equal(a.fixes.length, 1);
 });
+
+test("free Gmail inboxes get no DNS fixes; custom domains still do", () => {
+  const empty = { spf: null, dmarc: null, dkimSelectors: [], mx: true };
+  const g = adviseDns(empty, "gmail.com");
+  assert.equal(g.dkim, "ok"); assert.equal(g.dmarc, "ok");
+  assert.ok(!g.fixes.some((f) => /DKIM key|DMARC record|p=none/.test(f)));
+  const c = adviseDns(empty, "getmycollectai.com");
+  assert.equal(c.dkim, "missing");
+});

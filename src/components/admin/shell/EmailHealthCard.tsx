@@ -10,7 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { inboxPauseReason, rate } from "@/lib/deliverability";
 
 interface Dom { domain: string; role: "main" | "cold"; spf: string | null; dmarc: string | null; dkimSelectors: string[]; mx: boolean; coldProblem: string | null;
-  inboxes: { email: string }[]; advice: { spf: string; dkim: string; dmarc: string; fixes: string[] } }
+  inboxes: { email: string }[]; advice: { spf: string; dkim: string; dmarc: string; fixes: string[]; managed?: boolean } }
 interface Inbox { id: string; email: string; domain: string; active: boolean; paused_reason: string | null; sends: number; bounces: number; complaints: number; replies: number }
 interface Status { broadcasts_paused_at: string | null; broadcasts_paused_reason: string | null; sendgrid_30d: { delivered: number; spam: number; bounces: number; unsubscribes: number } }
 
@@ -69,7 +69,7 @@ export default function EmailHealthCard() {
                 {d.inboxes.length > 0 && <span className="text-xs text-muted-foreground">{d.inboxes.map((i) => i.email).join(", ")}</span>}
               </div>
               <div>
-                <Mark ok={d.advice.spf === "ok"} label="SPF" /><Mark ok={d.advice.dkim === "ok"} label={`DKIM${d.dkimSelectors.length ? ` (${d.dkimSelectors.join(", ")})` : ""}`} />
+                {d.advice.managed && <span className="text-xs rounded-full bg-muted px-2 py-0.5">Managed by provider</span>}<Mark ok={d.advice.spf === "ok"} label="SPF" /><Mark ok={d.advice.dkim === "ok"} label={`DKIM${d.dkimSelectors.length ? ` (${d.dkimSelectors.join(", ")})` : ""}`} />
                 <Mark ok={d.advice.dmarc === "ok"} warn={d.advice.dmarc === "none_policy"} label="DMARC" /><Mark ok={d.mx} label="MX" />
               </div>
               {d.coldProblem && <p className="text-sm text-destructive">{d.coldProblem}</p>}

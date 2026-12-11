@@ -1,7 +1,7 @@
 // Admin-only: look up SPF, DKIM, DMARC and MX for mycollectai.com and every sending_accounts domain.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
-import { adviseDns, coldDomainProblem, MAIN_DOMAIN } from "../_shared/deliverability.ts";
+import { adviseDns, isFreeProviderDomain, coldDomainProblem, MAIN_DOMAIN } from "../_shared/deliverability.ts";
 
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 // Common DKIM selectors: Google Workspace, SendGrid, Microsoft, Zoho, generic.
@@ -17,6 +17,7 @@ async function lookup(name: string, type: "TXT" | "MX" | "CNAME"): Promise<strin
 }
 
 async function checkDomain(domain: string) {
+  if (isFreeProviderDomain(domain)) return { domain, spf: null, dmarc: null, dkimSelectors: [], mx: true, advice: adviseDns({ spf: null, dmarc: null, dkimSelectors: [], mx: true }, domain) };
   const [txt, dmarcTxt, mx, ...dkim] = await Promise.all([
     lookup(domain, "TXT"), lookup(`_dmarc.${domain}`, "TXT"), lookup(domain, "MX"),
     ...SELECTORS.map(async (s) => {
@@ -25,7 +26,7 @@ async function checkDomain(domain: string) {
     }),
   ]);
   const check = { spf: txt.find((t) => /^v=spf1/i.test(t)) ?? null, dmarc: dmarcTxt.find((t) => /^v=DMARC1/i.test(t)) ?? null, dkimSelectors: dkim.filter(Boolean) as string[], mx: mx.length > 0 };
-  return { domain, ...check, advice: adviseDns(check) };
+  return { domain, ...check, advice: adviseDns(check, domain) };
 }
 
 Deno.serve(async (req) => {
