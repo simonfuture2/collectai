@@ -18,7 +18,7 @@ Deno.serve(async (request) => {
     const user = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: request.headers.get("Authorization") ?? "" } } });
     const { data: ok } = await user.rpc("is_agent_admin");
     if (!ok) return new Response("Unauthorized", { status: 401, headers: corsHeaders });
-    body = { force: true, to: body.to };
+    body = { force: true }; // test copies go only to the saved recipient
   }
   const now = new Date();
   if (!body.force && !isMondayEightET(now)) return J({ skipped: "not Monday 8am ET" });

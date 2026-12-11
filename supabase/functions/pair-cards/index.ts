@@ -54,7 +54,7 @@ serve(async (req) => {
       const prev = graded.paired_raw_card_id;
       await admin.from("cards").update({ paired_raw_card_id: null }).eq("id", graded_card_id);
       if (prev) {
-        await admin.from("cards").update({ superseded_by_card_id: null }).eq("id", prev);
+        await admin.from("cards").update({ superseded_by_card_id: null }).eq("id", prev).eq("user_id", user.id);
       }
       return new Response(JSON.stringify({ success: true, unpaired: true }), {
         status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -84,7 +84,7 @@ serve(async (req) => {
     // Clear any prior pairing on graded side
     if (graded.paired_raw_card_id && graded.paired_raw_card_id !== raw_card_id) {
       await admin.from("cards").update({ superseded_by_card_id: null })
-        .eq("id", graded.paired_raw_card_id);
+        .eq("id", graded.paired_raw_card_id).eq("user_id", user.id);
     }
 
     // If graded card was saved as "Unknown …" (or has no name), copy identity

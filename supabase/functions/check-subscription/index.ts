@@ -54,7 +54,7 @@ serve(async (req) => {
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
       { auth: { persistSession: false } }
     );
-    logStep("User authenticated", { userId: user.id, email: user.email });
+    logStep("User authenticated", { userId: user.id });
 
     // Get credits from database
     const { data: creditsData } = await supabaseClient
@@ -74,7 +74,10 @@ serve(async (req) => {
 
     // Check Stripe for active subscription
     const stripe = new Stripe(stripeKey, { apiVersion: "2025-08-27.basil" });
-    const customers = await stripe.customers.list({ email: user.email, limit: 1 });
+    // Only a confirmed email may be matched to a Stripe customer.
+    const customers = user.email_confirmed_at
+      ? await stripe.customers.list({ email: user.email, limit: 1 })
+      : { data: [] as Stripe.Customer[] };
 
     let subscribed = false;
     let subscriptionEnd = null;

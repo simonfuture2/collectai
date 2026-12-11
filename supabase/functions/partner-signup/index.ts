@@ -44,8 +44,8 @@ Deno.serve(async (req) => {
 
     // Per-IP rate limit: 5 partner signups per IP per 24h
     const clientIp =
-      req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
       req.headers.get("cf-connecting-ip") ||
+      req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
       "unknown";
     const ipHash = await sha256Hex(`${clientIp}:collectai-partner-signup`);
     const { data: rl, error: rlErr } = await supabase.rpc("consume_ip_rate_limit", {
@@ -82,10 +82,13 @@ Deno.serve(async (req) => {
       next_action: "Call back: inbound partner form", next_action_at: new Date().toISOString(),
     };
     const { data: existing } = await supabase.from("agent_leads").select("id").ilike("email", cleanEmail).is("merged_into", null).maybeSingle();
+    // A public form can't prove who submitted it, so an existing lead is never overwritten:
+    // the submission is logged on that lead for the team to review.
     const { data, error } = existing
-      ? await supabase.from("agent_leads").update(row).eq("id", existing.id).select("id").single()
+      ? { data: existing, error: null }
       : await supabase.from("agent_leads").insert({ ...row, email: cleanEmail, platform: "email", lead_type: "card_shop", source: "partner_form" }).select("id").single();
-    if (!error) await supabase.from("agent_activities").insert({ lead_id: data.id, type: "partner_form", body: row.notes ?? "Submitted the partner form" });
+    if (!error) await supabase.from("agent_activities").insert({ lead_id: data.id, type: "partner_form", body: row.notes ?? "Submitted the partner form",
+      meta: existing ? { existing_lead: true, submitted: { name: row.name, phone: row.phone, business_name: row.business_name, city: row.city, state: row.state, website: row.website, consent_sms: !!consentSms } } : {} });
     if (error) throw error;
 
     return new Response(JSON.stringify({ success: true, id: data.id }), {

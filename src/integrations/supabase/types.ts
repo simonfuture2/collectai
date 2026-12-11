@@ -3009,6 +3009,7 @@ export type Database = {
         Args: { _lead_id: string; _owner: string }
         Returns: undefined
       }
+      admin_role_of: { Args: { _user_id: string }; Returns: boolean }
       agent_advance_enrollment: {
         Args: { p_enrollment_id: string; p_from_step?: number }
         Returns: Json

@@ -64,7 +64,7 @@ Deno.serve(async (req) => {
   const anonId = typeof body.anon_id === "string" && /^[0-9a-z-]{8,64}$/i.test(body.anon_id) ? body.anon_id : null;
 
   if (ANON_EVENTS.has(event)) {
-    const ip = req.headers.get("x-forwarded-for")?.split(",")[0].trim() || req.headers.get("cf-connecting-ip") || "unknown";
+    const ip = req.headers.get("cf-connecting-ip") || req.headers.get("x-forwarded-for")?.split(",")[0].trim() || "unknown";
     const ipHash = await sha256Hex(ip + ":agent-track");
     const checks = [admin.rpc("consume_ip_rate_limit", { _bucket_key: "agent_track_ip", _ip_hash: ipHash, _max_requests: ANON_PER_IP_HOUR, _window_seconds: 3600 })];
     if (anonId) checks.push(admin.rpc("consume_ip_rate_limit", { _bucket_key: "agent_track_anon", _ip_hash: await sha256Hex(anonId), _max_requests: ANON_PER_ID_HOUR, _window_seconds: 3600 }));

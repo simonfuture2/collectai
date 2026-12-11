@@ -172,8 +172,8 @@ Deno.serve(async (req) => {
 
     // Per-IP rate limit: 2 lead-magnet requests per IP per 24h
     const clientIp =
-      req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
       req.headers.get("cf-connecting-ip") ||
+      req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
       "unknown";
     const ipHash = await sha256Hex(`${clientIp}:collectai-lead-magnet`);
     const { data: rl, error: rlErr } = await supabase.rpc("consume_ip_rate_limit", {
@@ -202,9 +202,10 @@ Deno.serve(async (req) => {
     const cleanEmail = String(email).trim().toLowerCase();
     const { data: existing } = await supabase.from("agent_leads").select("id").ilike("email", cleanEmail).is("merged_into", null).maybeSingle();
     let leadId: string | undefined = existing?.id;
-    if (existing) {
-      await supabase.from("agent_leads").update({ consent_email: true, consent_source: `lead_magnet:${guide}` }).eq("id", existing.id);
-    } else {
+    // A public form can't prove who submitted it, so an existing lead is never changed here:
+    // the request is only logged on that lead for the team to review.
+    const isNewLead = !existing;
+    if (!existing) {
       const { data: leadData, error: insertError } = await supabase.from("agent_leads").insert({
         name: firstName || cleanEmail.split("@")[0], email: cleanEmail, platform: "email", lead_type: "collector",
         source: isWebinar ? "webinar_grading" : "lead_magnet", tags: isWebinar ? ["webinar_grading"] : [], notes: `Downloaded: ${GUIDE_TITLES[guide]}`, consent_email: true, consent_source: `lead_magnet:${guide}`,
@@ -212,10 +213,10 @@ Deno.serve(async (req) => {
       if (insertError) console.error("Lead insert error:", insertError);
       leadId = leadData?.id;
     }
-    if (leadId) await supabase.from("agent_activities").insert({ lead_id: leadId, type: "lead_magnet", body: `${isWebinar ? "Signed up for" : "Downloaded"}: ${GUIDE_TITLES[guide]}` });
+    if (leadId) await supabase.from("agent_activities").insert({ lead_id: leadId, type: "lead_magnet", body: `${isWebinar ? "Signed up for" : "Downloaded"}: ${GUIDE_TITLES[guide]}${isNewLead ? "" : " (existing lead, consent not changed)"}` });
 
     // Start the "Lead magnet welcome" sequence (sequence-tick sends it through the opted-in lane).
-    if (leadId) {
+    if (leadId && isNewLead) {
       const { data: seq } = await supabase.from("agent_sequences").select("id").eq("slug", "lead_magnet_welcome").eq("active", true).maybeSingle();
       const { data: active } = await supabase.from("agent_enrollments").select("id").eq("lead_id", leadId).in("status", ["active", "paused"]).maybeSingle();
       if (seq && !active) {

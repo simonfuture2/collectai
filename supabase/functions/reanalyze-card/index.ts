@@ -64,6 +64,10 @@ Deno.serve(async (req) => {
 
     if (!hasBothSides(card as any)) return json({ error: "Add front and back photos to grade this card", needsBack: true }, 400);
 
+    // Stored photo paths must sit in the caller's own folder before we sign them.
+    const ownPath = (v: unknown) => { const s = String(v ?? ""); return s.startsWith("http") || s.startsWith(`${user.id}/`); };
+    if (!ownPath(card.image_url) || !ownPath(card.back_image_url)) return json({ error: "Forbidden" }, 403);
+
     // Generate a fresh signed URL from the stored path.
     let signedUrl: string;
     const imagePath = String(card.image_url);

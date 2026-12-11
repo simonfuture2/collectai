@@ -73,7 +73,7 @@ export default function PublicCollection() {
             if (match?.[1]) {
               const { data: signed } = await supabase.storage
                 .from("card-images")
-                .createSignedUrl(match[1], 3600);
+                .createSignedUrl(match[1], 300);
               urls[card.id] = signed?.signedUrl || card.image_url;
             } else {
               urls[card.id] = card.image_url;
@@ -81,7 +81,7 @@ export default function PublicCollection() {
           } else {
             const { data: signed } = await supabase.storage
               .from("card-images")
-              .createSignedUrl(card.image_url, 3600);
+              .createSignedUrl(card.image_url, 300);
             urls[card.id] = signed?.signedUrl || card.image_url;
           }
         })

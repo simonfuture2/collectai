@@ -254,7 +254,7 @@ Deno.serve(async (req) => {
           const skip = msg.startsWith("skip:") || msg.startsWith("Refused");
           await db.from("broadcast_recipients").update({ status: skip ? "skipped" : "failed", error: msg.replace(/^skip:/, "") }).eq("id", r.id);
           if (!skip && /SENDGRID_UNSUB_GROUP_ID/.test(msg)) { await db.from("broadcast_recipients").update({ status: "queued" }).eq("id", r.id); break; }
-          if (skip) console.warn("broadcast lane/eligibility refusal", r.email, msg); else failed++;
+          if (skip) console.warn("broadcast lane/eligibility refusal", r.id, msg); else failed++;
         }
       }
       // Finish broadcasts with nothing left to send.

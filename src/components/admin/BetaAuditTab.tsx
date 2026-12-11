@@ -81,7 +81,7 @@ const BetaAuditTab = () => {
       toast.error("Nothing to export");
       return;
     }
-    const esc = (v: string | null) => `"${(v ?? "").replace(/"/g, '""')}"`;
+    const esc = (v: string | null) => { let s = v ?? ""; if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
     const header = ["timestamp", "action", "actor_email", "actor_id", "target_email", "target_id", "description"];
     const lines = filtered.map((e) =>
       [

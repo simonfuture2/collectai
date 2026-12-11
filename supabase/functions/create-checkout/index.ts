@@ -30,7 +30,7 @@ serve(async (req) => {
     const { data } = await supabaseClient.auth.getUser(token);
     const user = data.user;
     if (!user?.email) throw new Error("User not authenticated or email not available");
-    logStep("User authenticated", { userId: user.id, email: user.email });
+    logStep("User authenticated", { userId: user.id });
 
     // Server-side allowlist — single source of truth for price/mode/product.
     // Mirrors src/lib/stripe-config.ts. Anything not on this list is rejected.
@@ -88,7 +88,9 @@ serve(async (req) => {
     }
     logStep("Customer lookup", { customerId: customerId || "new" });
 
-    const origin = req.headers.get("origin") || "https://mycollectai.com";
+    const ALLOWED_ORIGINS = ["https://mycollectai.com", "https://www.mycollectai.com", "https://collectai.lovable.app"];
+    const reqOrigin = req.headers.get("origin") ?? "";
+    const origin = ALLOWED_ORIGINS.includes(reqOrigin) ? reqOrigin : "https://mycollectai.com";
 
     const session = await stripe.checkout.sessions.create({
       customer: customerId,

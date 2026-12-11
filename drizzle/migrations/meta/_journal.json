@@ -232,6 +232,13 @@
       "when": 1796061004995,
       "tag": "0032_blog_sale_news",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1796963140369,
+      "tag": "0033_security_hardening_credits_invites_shops",
+      "breakpoints": true
     }
   ]
 }

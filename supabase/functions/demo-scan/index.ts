@@ -64,8 +64,8 @@ serve(async (req) => {
 
     // Rate limit by hashed IP (3 / 24h)
     const ip =
-      req.headers.get("x-forwarded-for")?.split(",")[0].trim() ||
       req.headers.get("cf-connecting-ip") ||
+      req.headers.get("x-forwarded-for")?.split(",")[0].trim() ||
       "unknown";
     const ipHash = await sha256Hex(ip + ":collectai-demo");
 
