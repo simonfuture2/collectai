@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { isAndroidApp } from "@/lib/platform";
 import SEO from "@/components/SEO";
+import { SCANNER_PAGES } from "@/lib/scannerPages";
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
@@ -111,6 +112,8 @@ const Landing = () => {
               <DropdownMenuItem asChild><Link to="/grading">Grading Guides</Link></DropdownMenuItem>
               <DropdownMenuItem asChild><Link to="/webinar/grading">Free Grading Webinar</Link></DropdownMenuItem>
               <DropdownMenuItem asChild><Link to="/verify">Verify a certificate</Link></DropdownMenuItem>
+              <DropdownMenuLabel className="text-xs text-muted-foreground">Scanners</DropdownMenuLabel>
+              {SCANNER_PAGES.map((p) => <DropdownMenuItem key={p.slug} asChild><Link to={`/${p.slug}`}>{p.label}</Link></DropdownMenuItem>)}
             </DropdownMenuContent>
           </DropdownMenu>
           <Link to="/partners" className="text-sm text-muted-foreground hover:text-foreground transition-colors hidden lg:inline">Partners</Link>
@@ -138,6 +141,7 @@ const Landing = () => {
                 <Link to="/verify" className="text-base text-foreground hover:text-primary transition-colors">Verify a certificate</Link>
                 <Link to="/partners" className="text-base text-foreground hover:text-primary transition-colors">Partners</Link>
                 <Link to="/faq" className="text-base text-foreground hover:text-primary transition-colors">FAQ</Link>
+                {SCANNER_PAGES.map((p) => <Link key={p.slug} to={`/${p.slug}`} className="text-base text-foreground hover:text-primary transition-colors">{p.label}</Link>)}
                 <Link to="/blog" className="text-base text-foreground hover:text-primary transition-colors">What's New in TCG</Link>
                 <Link to="/grading" className="text-base text-foreground hover:text-primary transition-colors">Grading Guides</Link>
                 <Link to="/pricing" className="text-base text-foreground hover:text-primary transition-colors">Pricing</Link>
@@ -395,6 +399,13 @@ const Landing = () => {
             <Link to="/auth?mode=signup" className="text-primary-foreground underline underline-offset-4 font-medium">Create free account</Link>
           </div>
         </motion.section>
+
+        <nav aria-label="Card scanners" className="mt-12 max-w-3xl mx-auto text-center">
+          <h2 className="font-display text-lg font-semibold mb-3">Scan by card type</h2>
+          <ul className="flex flex-wrap justify-center gap-2 text-sm">
+            {SCANNER_PAGES.map((p) => <li key={p.slug}><Link to={`/${p.slug}`} className="inline-block rounded-full border border-border px-3 py-1 hover:bg-muted">{p.label}</Link></li>)}
+          </ul>
+        </nav>
 
         {/* SI disclosure (compact) */}
         <div className="mt-12 max-w-2xl mx-auto text-center text-xs text-muted-foreground px-4">

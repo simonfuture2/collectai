@@ -31,3 +31,4 @@
 - Touch collection capture: components/scan/CollectionCapture.tsx + lib/captureFlow.ts (tests); pickBackPhoto attaches its input to the page (iPhone).
 
 - Auth email links use authRedirectBase() (src/lib/authRedirect.ts): the Android origin isn't an allowed redirect.
+- Search landing pages (/pokemon-card-scanner etc.) are configs in src/lib/scannerPages.ts rendered by ScannerLanding; routes, nav, footer and FAQ links map over SCANNER_PAGES so a new page is one config + a sitemap entry. Copy states only true facts.

@@ -1,3 +1,4 @@
+import { SCANNER_PAGES } from "@/lib/scannerPages";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft } from "lucide-react";
@@ -85,6 +86,12 @@ const FAQ = () => {
       </header>
 
       <main className="container mx-auto px-4 py-10 max-w-3xl flex-1">
+        <nav aria-label="Scan by card type" className="mb-8 rounded-xl border border-border bg-card p-4">
+          <h2 className="font-display font-semibold mb-2">Scan by card type</h2>
+          <ul className="flex flex-wrap gap-2 text-sm">
+            {SCANNER_PAGES.map((p) => <li key={p.slug}><Link to={`/${p.slug}`} className="inline-block rounded-full border border-border px-3 py-1 hover:bg-muted">{p.label}</Link></li>)}
+          </ul>
+        </nav>
         <Accordion type="single" collapsible className="space-y-2">
           {faqs.map((faq, i) => (
             <AccordionItem key={i} value={`faq-${i}`} className="bg-card border border-border rounded-xl px-4">
