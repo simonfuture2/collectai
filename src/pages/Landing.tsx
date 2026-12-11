@@ -114,6 +114,7 @@ const Landing = () => {
               <DropdownMenuItem asChild><Link to="/verify">Verify a certificate</Link></DropdownMenuItem>
               <DropdownMenuLabel className="text-xs text-muted-foreground">Scanners</DropdownMenuLabel>
               {SCANNER_PAGES.map((p) => <DropdownMenuItem key={p.slug} asChild><Link to={`/${p.slug}`}>{p.label}</Link></DropdownMenuItem>)}
+              <DropdownMenuItem asChild><Link to="/beta-testers">Become a Beta Tester</Link></DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
           <Link to="/partners" className="text-sm text-muted-foreground hover:text-foreground transition-colors hidden lg:inline">Partners</Link>

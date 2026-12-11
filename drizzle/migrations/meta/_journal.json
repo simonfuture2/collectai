@@ -239,6 +239,13 @@
       "when": 1796963140369,
       "tag": "0033_security_hardening_credits_invites_shops",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796964165460,
+      "tag": "0034_beta_shop_promotion",
+      "breakpoints": true
     }
   ]
 }

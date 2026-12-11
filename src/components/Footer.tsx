@@ -35,6 +35,7 @@ const Footer = () => {
             <ul className="space-y-2 text-sm text-muted-foreground">
               <li><Link to="/price-check" className="hover:text-foreground transition-colors">Free Price Check</Link></li>
               {SCANNER_PAGES.map((p) => <li key={p.slug}><Link to={`/${p.slug}`} className="hover:text-foreground transition-colors">{p.label}</Link></li>)}
+              <li><Link to="/beta-testers" className="hover:text-foreground transition-colors">Become a Beta Tester</Link></li>
               <li><Link to="/grading" className="hover:text-foreground transition-colors">Grading Guides</Link></li>
               <li><Link to="/blog" className="hover:text-foreground transition-colors">What's New in TCG</Link></li>
               <li><Link to="/webinar/grading" className="hover:text-foreground transition-colors">Free Grading Webinar</Link></li>

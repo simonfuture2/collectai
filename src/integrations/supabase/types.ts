@@ -714,6 +714,45 @@ export type Database = {
           },
         ]
       }
+      beta_shop_codes: {
+        Row: {
+          beta_until: string | null
+          claimed_at: string | null
+          claimed_by: string | null
+          code: string
+          created_at: string
+          id: string
+          lead_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          beta_until?: string | null
+          claimed_at?: string | null
+          claimed_by?: string | null
+          code: string
+          created_at?: string
+          id?: string
+          lead_id: string
+        }
+        Update: {
+          beta_until?: string | null
+          claimed_at?: string | null
+          claimed_by?: string | null
+          code?: string
+          created_at?: string
+          id?: string
+          lead_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "beta_shop_codes_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "agent_leads"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       blog_job_state: {
         Row: {
           id: number
@@ -3215,6 +3254,9 @@ export type Database = {
         Returns: Json
       }
       agent_unsubscribe: { Args: { p_lead_id: string }; Returns: undefined }
+      beta_shop_claim: { Args: { p_code: string }; Returns: Json }
+      beta_shop_code_for: { Args: { p_lead_id: string }; Returns: string }
+      beta_shop_code_status: { Args: { p_code: string }; Returns: string }
       blog_job_acquire: { Args: Record<PropertyKey, never>; Returns: boolean }
       can_manage_shop: { Args: { _shop: string }; Returns: boolean }
       can_run_shop: { Args: { _shop: string }; Returns: boolean }

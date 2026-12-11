@@ -5,6 +5,7 @@
 //  - call / DM steps -> a task in the Inbox, and the sequence moves on
 //  - AI-written steps (no template) wait for n8n (agent-gateway: agent_next_steps_to_draft)
 // Also sends approved opted-in sequence emails. Callable by the scheduler or an admin.
+import { betaClaimLink } from "../_shared/betaShopOffer.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { authenticateCronRequest } from "../_shared/cron-auth.ts";
@@ -133,7 +134,11 @@ Deno.serve(async (req) => {
       const fields = { first_name: firstName(p.name), business_name: p.business, city: p.city, rep_name: repName, rep_signature: repSig ?? repName,
         booking_link: rep?.booking_link || cfg.booking, video_link: cfg.video,
         base_url: cfg.base, ref_link: `${cfg.base}/?ref=seq_${seq.slug ?? seq.id.slice(0, 8)}`, unsubscribe_url: unsub, mailing_address: cfg.address,
-        webinar_link: webinarLink(cfg.base, `seq_${seq.slug ?? seq.id.slice(0, 8)}`) };
+        webinar_link: webinarLink(cfg.base, `seq_${seq.slug ?? seq.id.slice(0, 8)}`), beta_claim_link: "" };
+      if (seq.slug === "shop_beta" && e.lead_id && step.include_link) {
+        const { data: code } = await db.rpc("beta_shop_code_for", { p_lead_id: e.lead_id });
+        if (code) fields.beta_claim_link = betaClaimLink(cfg.base, String(code));
+      }
       const ref = `seq_${seq.slug ?? seq.id.slice(0, 8)}`;
 
       if (step.channel !== "email") {

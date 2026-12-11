@@ -45,7 +45,7 @@ export default function BetaPromoBanner() {
           — Free for {BETA_OFFER.trial_days} days of full Pro access, then lock in ${BETA_OFFER.price}/mo (50% off) for {BETA_OFFER.months} months.
         </span>
         <Link
-          to={signedIn ? "/pricing" : "/auth"}
+          to={signedIn ? "/pricing" : "/beta-testers"}
           className="font-semibold text-amber-600 dark:text-amber-400 hover:underline whitespace-nowrap"
         >
           Claim your spot →

@@ -90,6 +90,7 @@ const FAQ = () => {
           <h2 className="font-display font-semibold mb-2">Scan by card type</h2>
           <ul className="flex flex-wrap gap-2 text-sm">
             {SCANNER_PAGES.map((p) => <li key={p.slug}><Link to={`/${p.slug}`} className="inline-block rounded-full border border-border px-3 py-1 hover:bg-muted">{p.label}</Link></li>)}
+            <li><Link to="/beta-testers" className="inline-block rounded-full border border-border px-3 py-1 hover:bg-muted">Become a Beta Tester</Link></li>
           </ul>
         </nav>
         <Accordion type="single" collapsible className="space-y-2">

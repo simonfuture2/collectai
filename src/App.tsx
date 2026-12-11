@@ -58,6 +58,8 @@ const Insights = lazy(() => import("./pages/Insights"));
 const GradingGuides = lazy(() => import("./pages/GradingGuides"));
 const PriceCheckLanding = lazy(() => import("./pages/PriceCheckLanding"));
 const ScannerLanding = lazy(() => import("./pages/ScannerLanding"));
+const BetaTesters = lazy(() => import("./pages/BetaTesters"));
+const BetaShops = lazy(() => import("./pages/BetaShops"));
 import { SCANNER_PAGES } from "@/lib/scannerPages";
 const GradingGuide = lazy(() => import("./pages/GradingGuide"));
 const OAuthConsent = lazy(() => import("./pages/OAuthConsent"));
@@ -183,6 +185,8 @@ const App = () => (
               <Route path="/grading" element={<GradingGuides />} />
               <Route path="/price-check" element={<PriceCheckLanding />} />
               {SCANNER_PAGES.map((p) => <Route key={p.slug} path={`/${p.slug}`} element={<ScannerLanding slug={p.slug} />} />)}
+              <Route path="/beta-testers" element={<BetaTesters />} />
+              <Route path="/beta-shops" element={<BetaShops />} />
               <Route path="/grading/:slug" element={<GradingGuide />} />
               <Route path="/.lovable/oauth/consent" element={<OAuthConsent />} />
               <Route path="*" element={<NotFound />} />

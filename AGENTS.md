@@ -2,7 +2,7 @@
 - Never register a Tailwind colour whose name collides with a built-in utility (`base` generated `.text-base { color }` and silently repainted every 16px heading); name surface tokens so they can't form a `text-*` font-size class.
 - Sealed-product chase lists and every price in them come only from price data (pricecharting_catalog or the live PriceCharting/SportsCardsPro API); AI may read packaging and summarise built data but never pick chase cards or prices — avoids invented values.
 - Agent HQ reply timing, filtering and Gmail URL rules live in src/lib/agentReplies.ts with adjacent tests so reply behavior can be checked without database writes; realtime subscriptions are access-gated effects with cleanup.
-- Social video rules: src/lib/socialVideos.ts (tests); public views share lazy SocialVideoCard.
+- Social videos: src/lib/socialVideos.ts (tests), lazy SocialVideoCard.
 - Store hosted social media as storage paths and resolve signed viewing URLs for published rows; this supports private-bucket workspace restrictions without exposing unpublished uploads.
 - Homepage background film stays in its own component (CDN pointers, reduced-motion, visibility pause).
 - Pack Rip valuation, chase membership and price-only card payload rules live in src/lib/packRip.ts with adjacent tests; pack_rips holds durable match choices because price_checks is service-write-only.
@@ -32,3 +32,4 @@
 
 - Auth email links use authRedirectBase() (src/lib/authRedirect.ts): the Android origin isn't an allowed redirect.
 - Scanner search pages: configs in src/lib/scannerPages.ts; routes/nav/footer/FAQ map over SCANNER_PAGES (one list).
+- Shop beta: _shared/betaShopOffer.ts (tests); SQL beta_shop_claim() is the only grant path.
