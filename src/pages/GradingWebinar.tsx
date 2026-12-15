@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import PublicHeader from "@/components/PublicHeader";
 import { Link } from "react-router-dom";
 import Player from "@vimeo/player";
 import { Button } from "@/components/ui/button";
@@ -9,8 +10,6 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import SEO from "@/components/SEO";
 import Footer from "@/components/Footer";
-import ThemeToggle from "@/components/ThemeToggle";
-import collectaiLogo from "@/assets/collectai-logo.png";
 import { trackAgentEvent } from "@/lib/agentRef";
 import { GRADING_WEBINAR } from "@/lib/webinar";
 
@@ -75,13 +74,7 @@ export default function GradingWebinar() {
         description="Watch our free card grading webinar: what graders look for, which cards are worth grading, and how to check a card yourself first."
         path="/webinar/grading"
       />
-      <header className="container mx-auto px-4 py-6 flex justify-between items-center">
-        <Link to="/" className="flex items-center gap-2">
-          <img src={collectaiLogo} alt="MyCollectAI Logo" className="w-10 h-10 rounded-lg" />
-          <span className="text-2xl font-display font-bold text-gradient-primary">MyCollectAI</span>
-        </Link>
-        <ThemeToggle />
-      </header>
+      <PublicHeader />
 
       <main className="container mx-auto px-4 pb-16 grid lg:grid-cols-2 gap-10 items-start max-w-6xl">
         <section className="space-y-6 lg:pt-6">

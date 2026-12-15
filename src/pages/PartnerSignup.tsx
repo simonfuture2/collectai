@@ -1,14 +1,13 @@
 import { useState } from "react";
+import PublicHeader from "@/components/PublicHeader";
 import { Link } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
-import collectaiLogo from "@/assets/collectai-logo.png";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import { CheckCircle, Crown, Printer, Smartphone, Percent } from "lucide-react";
-import ThemeToggle from "@/components/ThemeToggle";
 import Footer from "@/components/Footer";
 import SEO from "@/components/SEO";
 
@@ -42,15 +41,7 @@ export default function PartnerSignup() {
     <div className="flex min-h-screen flex-col bg-background">
       <SEO title="Shop Partner Program – Free card scanning for your customers | MyCollectAI"
         description="Card shops: give customers free card price checks, get free Pro for your staff, a printable counter kit and an optional revenue share." path="/partners" />
-      <header className="border-b border-border">
-        <div className="container mx-auto flex items-center justify-between px-4 py-4">
-          <Link to="/" className="flex items-center gap-2">
-            <img src={collectaiLogo} alt="MyCollectAI" className="h-8 w-8 rounded-lg" />
-            <span className="font-display text-xl font-bold text-gradient-primary">MyCollectAI</span>
-          </Link>
-          <ThemeToggle />
-        </div>
-      </header>
+      <PublicHeader />
 
       <main className="container mx-auto grid max-w-5xl flex-1 gap-10 px-4 py-12 lg:grid-cols-2">
         <section>

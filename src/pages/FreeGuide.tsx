@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import PublicHeader from "@/components/PublicHeader";
 import { Link, useSearchParams } from "react-router-dom";
 import { Checkbox } from "@/components/ui/checkbox";
 import { motion } from "framer-motion";
@@ -7,10 +8,8 @@ import { Input } from "@/components/ui/input";
 import { BookOpen, Check, Mail, Sparkles, Camera, Star, Users, ArrowRight } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
-import ThemeToggle from "@/components/ThemeToggle";
 import HeroBackground from "@/components/HeroBackground";
 import Footer from "@/components/Footer";
-import collectaiLogo from "@/assets/collectai-logo.png";
 import SEO from "@/components/SEO";
 
 type GuideKey = "grading" | "sealed_chase" | "value_check";
@@ -105,20 +104,7 @@ const FreeGuide = () => {
           mainEntityOfPage: "https://mycollectai.com/free-guide",
         }}
       />
-      <header className="container mx-auto px-4 py-6 flex justify-between items-center">
-        <Link to="/" className="flex items-center gap-2">
-          <img src={collectaiLogo} alt="MyCollectAI Logo" className="w-10 h-10 rounded-lg" />
-          <span className="text-2xl font-display font-bold text-gradient-primary">MyCollectAI</span>
-        </Link>
-        <div className="flex items-center gap-4">
-          <Link to="/pricing" className="text-sm text-muted-foreground hover:text-foreground transition-colors hidden sm:inline">Pricing</Link>
-          <Link to="/how-it-works" className="text-sm text-muted-foreground hover:text-foreground transition-colors hidden sm:inline">How It Works</Link>
-          <ThemeToggle />
-          <Link to="/auth" className="hidden sm:inline-flex">
-            <Button variant="outline" className="border-primary/50 hover:bg-primary/10">Sign In</Button>
-          </Link>
-        </div>
-      </header>
+      <PublicHeader />
 
       <main className="container mx-auto px-4 pb-16 relative">
         {/* Hero Section */}

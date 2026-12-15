@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import PublicHeader from "@/components/PublicHeader";
 import SEO from "@/components/SEO";
 import Footer from "@/components/Footer";
 import { Button } from "@/components/ui/button";
@@ -22,9 +23,7 @@ export default function PriceCheckLanding() {
         description="Free photo price check for Pokémon, One Piece, Magic, Yu-Gi-Oh!, Lorcana and sports cards. See ungraded and graded values from PriceCharting in seconds."
         path="/price-check"
       />
-      <header className="container mx-auto px-4 py-4">
-        <Link to="/" className="font-display text-xl font-bold">MyCollectAI</Link>
-      </header>
+      <PublicHeader />
       <main className="container mx-auto px-4 pb-16">
         <section className="max-w-3xl mx-auto text-center py-10">
           <h1 className="font-display text-4xl md:text-5xl font-bold mb-4">What's my card worth? Free photo price check</h1>

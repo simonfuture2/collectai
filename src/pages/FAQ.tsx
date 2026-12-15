@@ -1,10 +1,9 @@
 import { SCANNER_PAGES } from "@/lib/scannerPages";
+import PublicHeader from "@/components/PublicHeader";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
-import { ArrowLeft } from "lucide-react";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import Footer from "@/components/Footer";
-import ThemeToggle from "@/components/ThemeToggle";
 import SEO from "@/components/SEO";
 
 const faqs = [
@@ -75,17 +74,10 @@ const FAQ = () => {
           })),
         }}
       />
-      <header className="border-b border-border">
-        <div className="container mx-auto px-4 py-4 flex items-center gap-4">
-          <Link to="/">
-            <Button variant="ghost" size="icon"><ArrowLeft className="w-5 h-5" /></Button>
-          </Link>
-          <h1 className="text-xl font-display font-bold flex-1">Frequently Asked Questions</h1>
-          <ThemeToggle />
-        </div>
-      </header>
+      <PublicHeader />
 
       <main className="container mx-auto px-4 py-10 max-w-3xl flex-1">
+        <h1 className="text-3xl md:text-4xl font-display font-bold mb-8">Frequently Asked Questions</h1>
         <nav aria-label="Scan by card type" className="mb-8 rounded-xl border border-border bg-card p-4">
           <h2 className="font-display font-semibold mb-2">Scan by card type</h2>
           <ul className="flex flex-wrap gap-2 text-sm">

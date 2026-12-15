@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import PublicHeader from "@/components/PublicHeader";
 import SEO from "@/components/SEO";
 import Footer from "@/components/Footer";
 import { Button } from "@/components/ui/button";
@@ -33,10 +34,7 @@ export default function BetaTesters() {
       <SEO title="App Tester Wanted — Become a Beta Tester | MyCollectAI"
         description={`Become a beta tester for MyCollectAI, a new card scanning app. Get ${BETA_OFFER.trial_days} days of Pro free on the web or Android and help shape the app.`}
         path="/beta-testers" />
-      <header className="container mx-auto px-4 py-4 flex items-center justify-between">
-        <Link to="/" className="font-display text-xl font-bold">MyCollectAI</Link>
-        <Link to={signin} className="text-sm underline underline-offset-4">Sign in</Link>
-      </header>
+      <PublicHeader signinTo={signin} signupTo={signup} />
       <main className="container mx-auto px-4 pb-16">
         <section className="max-w-3xl mx-auto text-center py-10">
           <div className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1 text-sm mb-4">

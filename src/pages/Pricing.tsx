@@ -1,14 +1,14 @@
 import { useState } from "react";
+import PublicHeader from "@/components/PublicHeader";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
-import { ArrowLeft, Check, Crown, Coins, Sparkles, Loader2, Settings } from "lucide-react";
+import { Check, Crown, Coins, Sparkles, Loader2, Settings } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { STRIPE_CONFIG, BETA_OFFER } from "@/lib/stripe-config";
 import { useCredits } from "@/hooks/use-credits";
 import CreditBalance from "@/components/CreditBalance";
 import Footer from "@/components/Footer";
 import { useToast } from "@/hooks/use-toast";
-import ThemeToggle from "@/components/ThemeToggle";
 import SEO from "@/components/SEO";
 import AndroidPlansNotice from "@/components/AndroidPlansNotice";
 import { isAndroidApp } from "@/lib/platform";
@@ -70,24 +70,14 @@ const Pricing = () => {
         description="Free tier with 3 scans, Pro at $14.99/month for unlimited scans, plus credit packs. Choose the plan that fits your collection."
         path="/pricing"
       />
-      <header className="border-b border-border">
-        <div className="container mx-auto px-4 py-4 flex items-center justify-between">
-          <div className="flex items-center gap-4">
-            <Link to="/dashboard">
-              <Button variant="ghost" size="icon" aria-label="Go back"><ArrowLeft className="w-5 h-5" /></Button>
-            </Link>
-            <h1 className="text-xl font-display font-bold">Pricing</h1>
-          </div>
-          <CreditBalance credits={credits} isPro={isPro} loading={creditsLoading} betaActive={betaActive} betaDaysLeft={betaDaysLeft} />
-          <ThemeToggle />
-        </div>
-      </header>
+      <PublicHeader />
 
       <main className="container mx-auto px-4 py-12 max-w-5xl">
         <div className="text-center mb-12">
-          <h2 className="text-4xl font-display font-bold mb-4">
+          <h1 className="text-4xl font-display font-bold mb-4">
             Choose Your <span className="text-gradient-primary">Plan</span>
-          </h2>
+          </h1>
+          <div className="flex justify-center mb-4"><CreditBalance credits={credits} isPro={isPro} loading={creditsLoading} betaActive={betaActive} betaDaysLeft={betaDaysLeft} /></div>
           <p className="text-muted-foreground text-lg max-w-xl mx-auto">
             Start free with 3 scans, buy credits as you go, or go Pro for unlimited access.
           </p>

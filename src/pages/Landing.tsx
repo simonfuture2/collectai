@@ -1,17 +1,12 @@
 import { useEffect, useRef, useState } from "react";
+import PublicHeader from "@/components/PublicHeader";
 import { isAndroidApp } from "@/lib/platform";
 import SEO from "@/components/SEO";
 import { SCANNER_PAGES } from "@/lib/scannerPages";
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
-import {
-  Camera, Sparkles, TrendingUp, Wallet, Crown, Check, Menu, ChevronDown, ScanLine, Search,
-  DollarSign, Award, Microscope, LineChart, FolderOpen, Coins, Store,
-} from "lucide-react";
-import ThemeToggle from "@/components/ThemeToggle";
-import { Sheet, SheetContent, SheetTrigger, SheetTitle } from "@/components/ui/sheet";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuLabel } from "@/components/ui/dropdown-menu";
+import { Camera, Sparkles, TrendingUp, Wallet, Crown, Check, ScanLine, Search, DollarSign, Award, Microscope, LineChart, FolderOpen, Coins } from "lucide-react";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import Footer from "@/components/Footer";
 import { useQuery } from "@tanstack/react-query";
@@ -21,7 +16,6 @@ import { trackAgentEvent } from "@/lib/agentRef";
 import ScanDemo, { type ScanDemoHandle } from "@/components/ScanDemo";
 import BetaPromoBanner from "@/components/BetaPromoBanner";
 import FeaturedVideos from "@/components/social/FeaturedVideos";
-import collectaiLogo from "@/assets/collectai-logo.png";
 import charizardCard from "@/assets/scan-demo-charizard.jpeg";
 
 const fadeUp = {
@@ -93,66 +87,7 @@ const Landing = () => {
       />
       <BetaPromoBanner />
 
-      <header className="container mx-auto px-4 py-6 flex justify-between items-center relative z-10">
-        <Link to="/" className="flex items-center gap-2">
-          <img src={collectaiLogo} alt="MyCollectAI Logo" width={40} height={40} className="w-10 h-10 rounded-lg" />
-          <span className="text-2xl font-display font-bold text-gradient-primary">MyCollectAI</span>
-        </Link>
-        <div className="flex items-center gap-2 sm:gap-4">
-          <DropdownMenu>
-            <DropdownMenuTrigger className="hidden sm:inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground transition-colors focus:outline-none">
-              Resources <ChevronDown className="w-3.5 h-3.5" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-48">
-              <DropdownMenuLabel className="text-xs text-muted-foreground">Learn</DropdownMenuLabel>
-              <DropdownMenuItem asChild><Link to="/grading">Grading Guides</Link></DropdownMenuItem>
-              <DropdownMenuItem asChild><Link to="/how-it-works">How It Works</Link></DropdownMenuItem>
-              <DropdownMenuItem asChild><Link to="/faq">FAQ</Link></DropdownMenuItem>
-              <DropdownMenuItem asChild><Link to="/blog">What's New in TCG</Link></DropdownMenuItem>
-              <DropdownMenuItem asChild><Link to="/grading">Grading Guides</Link></DropdownMenuItem>
-              <DropdownMenuItem asChild><Link to="/webinar/grading">Free Grading Webinar</Link></DropdownMenuItem>
-              <DropdownMenuItem asChild><Link to="/verify">Verify a certificate</Link></DropdownMenuItem>
-              <DropdownMenuLabel className="text-xs text-muted-foreground">Scanners</DropdownMenuLabel>
-              {SCANNER_PAGES.map((p) => <DropdownMenuItem key={p.slug} asChild><Link to={`/${p.slug}`}>{p.label}</Link></DropdownMenuItem>)}
-              <DropdownMenuItem asChild><Link to="/beta-testers">Become a Beta Tester</Link></DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <Link to="/partners" className="text-sm text-muted-foreground hover:text-foreground transition-colors hidden lg:inline">Partners</Link>
-          <Link to="/watch" className="text-sm text-muted-foreground hover:text-foreground transition-colors hidden sm:inline">Watch</Link>
-          <Link to="/pricing" className="text-sm text-muted-foreground hover:text-foreground transition-colors hidden sm:inline">Pricing</Link>
-          {!isAndroidApp() && <Link to="/marketplace" className="text-sm text-muted-foreground hover:text-foreground transition-colors hidden lg:inline">Marketplace</Link>}
-          <ThemeToggle />
-          <Link to="/auth" className="hidden sm:inline-flex">
-            <Button variant="outline" className="border-primary/50 hover:bg-primary/10">Sign In</Button>
-          </Link>
-          <Link to="/auth?mode=signup" className="hidden sm:inline-flex">
-            <Button className="gradient-primary">Sign up free</Button>
-          </Link>
-          <Sheet>
-            <SheetTrigger asChild className="sm:hidden">
-              <Button variant="ghost" size="icon" aria-label="Open menu"><Menu className="w-5 h-5" /></Button>
-            </SheetTrigger>
-            <SheetContent side="right" className="w-64">
-              <SheetTitle className="text-lg font-display font-bold text-gradient-primary">Menu</SheetTitle>
-              <nav className="flex flex-col gap-4 mt-6">
-                <Link to="/auth?mode=signup"><Button className="w-full gradient-primary">Sign up free</Button></Link>
-                <Link to="/grading" className="text-base text-foreground hover:text-primary transition-colors">Grading Guides</Link>
-                <Link to="/watch" className="text-base text-foreground hover:text-primary transition-colors">Watch</Link>
-                <Link to="/how-it-works" className="text-base text-foreground hover:text-primary transition-colors">How It Works</Link>
-                <Link to="/verify" className="text-base text-foreground hover:text-primary transition-colors">Verify a certificate</Link>
-                <Link to="/partners" className="text-base text-foreground hover:text-primary transition-colors">Partners</Link>
-                <Link to="/faq" className="text-base text-foreground hover:text-primary transition-colors">FAQ</Link>
-                {SCANNER_PAGES.map((p) => <Link key={p.slug} to={`/${p.slug}`} className="text-base text-foreground hover:text-primary transition-colors">{p.label}</Link>)}
-                <Link to="/blog" className="text-base text-foreground hover:text-primary transition-colors">What's New in TCG</Link>
-                <Link to="/grading" className="text-base text-foreground hover:text-primary transition-colors">Grading Guides</Link>
-                <Link to="/pricing" className="text-base text-foreground hover:text-primary transition-colors">Pricing</Link>
-                {!isAndroidApp() && <Link to="/marketplace" className="text-base text-foreground hover:text-primary transition-colors">Marketplace</Link>}
-                <Link to="/auth"><Button variant="outline" className="w-full">Sign In</Button></Link>
-              </nav>
-            </SheetContent>
-          </Sheet>
-        </div>
-      </header>
+      <PublicHeader />
 
       <main className="container mx-auto px-4 py-12 relative">
         {/* Hero */}

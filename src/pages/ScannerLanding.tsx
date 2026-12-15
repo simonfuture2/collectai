@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import PublicHeader from "@/components/PublicHeader";
 import SEO from "@/components/SEO";
 import Footer from "@/components/Footer";
 import { Button } from "@/components/ui/button";
@@ -27,10 +28,7 @@ export default function ScannerLanding({ slug }: { slug: string }) {
         jsonLd={{ "@context": "https://schema.org", "@type": "BreadcrumbList", itemListElement: [
           { "@type": "ListItem", position: 1, name: "MyCollectAI", item: "https://mycollectai.com/" },
           { "@type": "ListItem", position: 2, name: page.label, item: url }] }} />
-      <header className="container mx-auto px-4 py-4 flex items-center justify-between">
-        <Link to="/" className="font-display text-xl font-bold">MyCollectAI</Link>
-        <Link to={scannerSigninUrl()} className="text-sm underline underline-offset-4">Sign in</Link>
-      </header>
+      <PublicHeader signinTo={scannerSigninUrl()} signupTo={scannerSignupUrl()} />
       <main className="container mx-auto px-4 pb-16">
         <section className="max-w-3xl mx-auto text-center py-10">
           <h1 className="font-display text-4xl md:text-5xl font-bold mb-4">{page.h1}</h1>

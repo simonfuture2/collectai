@@ -2,7 +2,7 @@
 - Never register a Tailwind colour whose name collides with a built-in utility (`base` generated `.text-base { color }` and silently repainted every 16px heading); name surface tokens so they can't form a `text-*` font-size class.
 - Sealed-product chase lists and every price in them come only from price data (pricecharting_catalog or the live PriceCharting/SportsCardsPro API); AI may read packaging and summarise built data but never pick chase cards or prices — avoids invented values.
 - Agent HQ reply timing, filtering and Gmail URL rules live in src/lib/agentReplies.ts with adjacent tests so reply behavior can be checked without database writes; realtime subscriptions are access-gated effects with cleanup.
-- Social videos: src/lib/socialVideos.ts (tests), lazy SocialVideoCard.
+- Social videos: src/lib/socialVideos.ts, lazy SocialVideoCard.
 - Store hosted social media as storage paths and resolve signed viewing URLs for published rows; this supports private-bucket workspace restrictions without exposing unpublished uploads.
 - Homepage background film stays in its own component (CDN pointers, reduced-motion, visibility pause).
 - Pack Rip valuation, chase membership and price-only card payload rules live in src/lib/packRip.ts with adjacent tests; pack_rips holds durable match choices because price_checks is service-write-only.
@@ -28,8 +28,9 @@
 - Photo rules per scan type (price = front only; collection/insight/grading = front and back) live in src/lib/scanPhotos.ts with tests; price-check-save and reanalyze-card (hasBothSides) enforce them server-side; cards.back_image_url holds the back path.
 - Weekly blog (blog-weekly): pricecharting_catalog only; _shared/blogRules.ts; AI writes title/intro only.
 - Sale news (blog-sales-watch): only non-PriceCharting posts; facts must appear in cited source (_shared/saleNewsRules.ts, tests). Admin link/caption posts use the same function and checks.
-- Touch collection capture: components/scan/CollectionCapture.tsx + lib/captureFlow.ts (tests); pickBackPhoto attaches its input to the page (iPhone).
+- Touch collection capture: scan/CollectionCapture.tsx + lib/captureFlow.ts; pickBackPhoto attaches its input to the page (iPhone).
 
 - Auth email links use authRedirectBase() (src/lib/authRedirect.ts): the Android origin isn't an allowed redirect.
-- Scanner search pages: configs in src/lib/scannerPages.ts; routes/nav/footer/FAQ map over SCANNER_PAGES (one list).
-- Shop beta: _shared/betaShopOffer.ts (tests); SQL beta_shop_claim() is the only grant path.
+- Scanner search pages: src/lib/scannerPages.ts; routes/FAQ map over SCANNER_PAGES.
+- Shop beta: _shared/betaShopOffer.ts; grants only via beta_shop_claim().
+- Public nav/footer links: only src/lib/siteNav.ts; pages use PublicHeader.
