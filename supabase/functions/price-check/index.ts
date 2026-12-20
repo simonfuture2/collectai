@@ -13,6 +13,7 @@ import {
   type PriceLadder,
 } from "../_shared/pricecharting.ts";
 import { buildChaseFromCatalog } from "../_shared/sealed.ts";
+import { classifyScan, rejectionText, scanSchema, SCAN_PROMPT } from "../_shared/scanRejection.ts";
 import { groupParallels, languageBoost, normLanguage, parallelLabel, slabRung, type Slab } from "./ranking.ts";
 
 const HOURLY_LIMIT = 100;
@@ -51,14 +52,6 @@ type Candidate = {
   ladder: PriceLadder; url: string; score: number; from: "catalog" | "api";
   parallel?: string | null; rank?: number; japanese?: boolean;
 };
-
-const PROMPT = `Identify the trading card in this photo. Return JSON only:
-{"best":{"name":"","number":"","set":"","year":"","language":"","variant":"","game":"","slab":null},"alternates":[...up to 2 objects with the same keys]}
-- name: card/player name only. number: collector number as printed (e.g. "4/102", "OP01-120"). variant: parallel/foil/holo/reverse/alt art etc, or "".
-- game: one of pokemon, magic, yugioh, one piece, lorcana, dragon ball, baseball, basketball, football, hockey, soccer.
-- language: english, japanese, korean or other, based on the text printed on the card.
-- slab: if the card is in a graded slab, {"company":"PSA|BGS|CGC|SGC|TAG|ACE","grade":"10","label":"e.g. Black Label/Pristine or \"\""} from the cert label; otherwise null.
-Use "" for unknowns. Alternates only if genuinely plausible.`;
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
@@ -127,39 +120,53 @@ Deno.serve(async (req) => {
   const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
   const hourAgo = new Date(Date.now() - 3600_000).toISOString();
   const dayAgo = new Date(Date.now() - 86_400_000).toISOString();
-  const [allowed, hourCount, dayCount, signed] = await Promise.all([
+  const [allowed, hourCount, dayCount, signed, hourRejects, dayRejects] = await Promise.all([
     admin.rpc("can_use_price_check", { _uid: userId }),
     admin.from("price_checks").select("id", { count: "exact", head: true }).eq("user_id", userId).gte("created_at", hourAgo),
     admin.from("price_checks").select("id", { count: "exact", head: true }).eq("user_id", userId).gte("created_at", dayAgo),
     admin.storage.from("card-images").createSignedUrl(imagePath, 600),
+    // Rejected photos save no price check, so they count toward the same limits from their own log.
+    admin.from("scan_events").select("id", { count: "exact", head: true }).eq("user_id", userId).gte("created_at", hourAgo),
+    admin.from("scan_events").select("id", { count: "exact", head: true }).eq("user_id", userId).gte("created_at", dayAgo),
   ]);
   // Admin test lab: skip per-user limits and don't record the run as a real check.
   const lab = labReq === true && (await admin.rpc("is_admin", { _user_id: userId })).data === true;
   if (labReq && !lab) return json({ error: "Lab runs are admin-only" }, 403);
   if (allowed.error || allowed.data !== true) return json({ error: "Price Check isn't available on your account yet" }, 403);
-  if (!lab && (hourCount.count ?? 0) >= HOURLY_LIMIT) return json({ error: hourlyLimitMessage() }, 429);
-  if (!lab && (dayCount.count ?? 0) >= DAILY_LIMIT) return json({ error: dailyLimitMessage() }, 429);
+  if (!lab && (hourCount.count ?? 0) + (hourRejects.count ?? 0) >= HOURLY_LIMIT) return json({ error: hourlyLimitMessage() }, 429);
+  if (!lab && (dayCount.count ?? 0) + (dayRejects.count ?? 0) >= DAILY_LIMIT) return json({ error: dailyLimitMessage() }, 429);
   if (!signed.data?.signedUrl) return json({ error: "Image not found" }, 404);
   mark("auth_ms", t);
 
-  // 2. Identification (Gemini Flash only)
+  // 2. What is in the photo? (Gemini Flash only; same prompt, schema and temperature 0 on both routes)
   t = performance.now();
-  const ai = await geminiVisionJson(signed.data.signedUrl, PROMPT, "gemini-3.5-flash", 2048);
+  const ai = await geminiVisionJson(signed.data.signedUrl, SCAN_PROMPT, "gemini-3.5-flash", 2048, {
+    temperature: 0,
+    schema: { google: scanSchema("google"), jsonSchema: scanSchema("json_schema") },
+  });
   mark("identify_ms", t);
   if (ai === null) {
     if (lastGeminiFailure === "rate_limited") return json({ error: "AI busy, try again in a moment." }, 429);
     if (lastGeminiFailure === "credits_exhausted") return json({ error: "AI credits used up. Please try again later." }, 402);
     return json({ error: "Price Check is temporarily unavailable. Please try again shortly." }, 503);
   }
-  // Tolerate shape drift: a bare array, or a single reading object without "best".
-  const shaped = Array.isArray(ai) ? (ai[0]?.best ? ai[0] : { best: ai[0], alternates: ai.slice(1) }) : (ai && !ai.best && typeof ai.name === "string") ? { best: ai, alternates: [] } : ai;
-  const readings: Reading[] = [shaped?.best, ...(Array.isArray(shaped?.alternates) ? shaped.alternates.slice(0, 2) : [])]
-    .filter((r): r is Reading => !!r && typeof r.name === "string" && r.name.trim().length > 0)
-    .map((r) => ({ ...r, name: r.name.trim() }));
-  if (!readings.length) {
-    console.warn("[price-check] no readable name in reply:", JSON.stringify(ai).slice(0, 300));
-    return json({ error: "Couldn't read the card. Try a closer, well-lit photo." }, 422);
+  // Anything but a readable card/slab front stops here: no lookup, no live API call, no price_checks row.
+  const verdict = classifyScan(ai);
+  if (verdict.rejected || !verdict.card) {
+    const reason = verdict.reason ?? "unreadable";
+    console.log(`[price-check] rejected reason=${reason} type=${verdict.imageType}`);
+    if (!lab) {
+      const { error: evErr } = await admin.from("scan_events").insert({
+        user_id: userId, image_type: verdict.imageType, ...verdict.quality, readable: verdict.readable, reason,
+      });
+      if (evErr) console.error("[price-check] scan_events insert error", evErr.message);
+    }
+    const message = rejectionText(reason);
+    // `error` keeps screens that don't know about rejections showing the same sentence.
+    return json({ rejected: true, reason, message, error: message });
   }
+  // Alternates come only from the catalog, never from the model.
+  const readings: Reading[] = [verdict.card as Reading];
   // User-chosen language overrides what was read (ranking hint only).
   if (langHint && langHint !== "any") for (const r of readings) r.language = langHint;
   const best = readings[0];

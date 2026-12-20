@@ -1,0 +1,1 @@
+- Price Check photo gate (image type, readable, rejection reasons/text, prompt + schema for both Gemini routes) lives in supabase/functions/_shared/scanRejection.ts with tests; price-check rejects before any lookup or price_checks write and logs to scan_events — keeps guessed cards out of the catalog search.

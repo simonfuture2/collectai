@@ -116,6 +116,9 @@ type VisionReq = {
   prompt: string;
   model: string;
   maxOutputTokens?: number;
+  /** Optional extras; callers that omit them keep the provider defaults. */
+  temperature?: number;
+  schema?: { google: unknown; jsonSchema: unknown };
 };
 
 async function callGoogleDirect(r: VisionReq): Promise<string | null> {
@@ -133,7 +136,7 @@ async function callGoogleDirect(r: VisionReq): Promise<string | null> {
       body: JSON.stringify({
         ...(r.system ? { system_instruction: { parts: [{ text: r.system }] } } : {}),
         contents: [{ role: "user", parts: [{ inline_data: { mime_type: r.img.mimeType, data: r.img.base64 } }, { text: r.prompt }] }],
-        generationConfig: { responseMimeType: "application/json", thinkingConfig: { thinkingLevel: "low" }, ...(r.maxOutputTokens ? { maxOutputTokens: r.maxOutputTokens } : {}) },
+        generationConfig: { responseMimeType: "application/json", thinkingConfig: { thinkingLevel: "low" }, ...(r.maxOutputTokens ? { maxOutputTokens: r.maxOutputTokens } : {}), ...(r.temperature != null ? { temperature: r.temperature } : {}), ...(r.schema ? { responseSchema: r.schema.google } : {}) },
       }),
     });
     if (!res.ok) { console.warn("[gemini] route=direct failed HTTP", res.status, (await res.text().catch(() => "")).slice(0, 200)); return null; }
@@ -168,7 +171,8 @@ async function callGateway(r: VisionReq): Promise<string | null> {
             { type: "text", text: r.prompt },
           ] },
         ],
-        response_format: { type: "json_object" },
+        response_format: r.schema ? { type: "json_schema", json_schema: { name: "reply", strict: true, schema: r.schema.jsonSchema } } : { type: "json_object" },
+        ...(r.temperature != null ? { temperature: r.temperature } : {}),
         reasoning_effort: "low",
         ...(r.maxOutputTokens ? { max_tokens: r.maxOutputTokens } : {}),
       }),
@@ -220,8 +224,8 @@ export async function identifyWithGemini(
 }
 
 /** Generic vision → JSON call. Returns parsed JSON or null. */
-export async function geminiVisionJson(imageInput: string, prompt: string, model: string = "gemini-3.5-flash", maxOutputTokens?: number): Promise<any | null> {
+export async function geminiVisionJson(imageInput: string, prompt: string, model: string = "gemini-3.5-flash", maxOutputTokens?: number, opts: Pick<VisionReq, "temperature" | "schema"> = {}): Promise<any | null> {
   const img = await normalizeImage(imageInput);
   if (!img) return null;
-  return await visionJsonWithFallback({ img, prompt, model, maxOutputTokens });
+  return await visionJsonWithFallback({ img, prompt, model, maxOutputTokens, ...opts });
 }

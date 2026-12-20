@@ -246,6 +246,13 @@
       "when": 1796964165460,
       "tag": "0034_beta_shop_promotion",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1797781351583,
+      "tag": "0035_scan_events",
+      "breakpoints": true
     }
   ]
 }

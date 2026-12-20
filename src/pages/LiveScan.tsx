@@ -21,6 +21,7 @@ import {
   type LangId, type Quad, type ScanState,
 } from "@/lib/liveDetect";
 import { addToSession, clearSession, patchSession, readSession, removeFromSession, updateSessionPick } from "@/lib/priceSession";
+import { rejectionText } from "@/lib/scanRejection";
 import { parallelOf, ungradedPrice } from "@/lib/priceLadder";
 import { readShopMode } from "@/lib/partnerShops";
 import type { PriceCandidate } from "@/lib/packRip";
@@ -74,6 +75,7 @@ export default function LiveScan() {
   const [videoReady, setVideoReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [scanKind, setScanKind] = useState<"card" | "barcode">("card");
+  const [rejection, setRejection] = useState<string | null>(null);
 
   const [tiles, setTiles] = useState<LiveTile[]>([]);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -284,6 +286,15 @@ export default function LiveScan() {
       const cat = categoryFor(s.game);
       if (cat) body.category = cat;
       const { data, error } = await supabase.functions.invoke("price-check", { body });
+      if (!error && data?.rejected) {
+        // Not a readable card front: nothing reaches the tray; hold the message until "Try again".
+        setTiles(prev => prev.filter(t => t.id !== tempId));
+        URL.revokeObjectURL(preview);
+        setRejection(rejectionText(data.reason));
+        setPill({ state: "searching", text: PILL.searching, progress: 0 });
+        sc.setPhase("rejected");
+        return;
+      }
       if (error || data?.error) {
         const { status } = error ? await statusOf(error) : { status: 500 };
         throw Object.assign(new Error(data?.error || "failed"), { status });
@@ -727,11 +738,18 @@ export default function LiveScan() {
 
   const shutter = () => {
     if (scanKind === "barcode") return;
-    if (busyRef.current) return;
+    if (busyRef.current || sc.phaseRef.current === "rejected") return;
     pausedUntilRef.current = 0;
     lastHashRef.current = null; // a deliberate tap always scans
     if (sc.phaseRef.current === "idle") return;
     captureNow(quadRef.current ?? guideQuad());
+  };
+
+  const tryAgain = () => {
+    setRejection(null);
+    lastHashRef.current = null; firstSeenRef.current = 0;
+    sc.setPhase("searching");
+    setPill({ state: "searching", text: PILL.searching, progress: 0 });
   };
 
   const langMeta = LANGUAGES.find(l => l.id === lang) ?? LANGUAGES[0];
@@ -823,6 +841,13 @@ export default function LiveScan() {
         </div>
       )}
 
+      {perm === "live" && rejection && (
+        <div role="alertdialog" aria-label="Scan not accepted" className="absolute left-1/2 top-1/2 z-20 flex w-[min(28rem,80vw)] -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-5 rounded-3xl cam-glass px-6 py-7 text-center">
+          <p className="font-display text-2xl font-bold leading-snug sm:text-3xl">{rejection}</p>
+          <Button size="lg" className="gradient-primary px-8 text-primary-foreground" onClick={tryAgain}>Try again</Button>
+        </div>
+      )}
+
       {/* Bottom area */}
       <div className="absolute inset-x-0 bottom-0 px-3" style={{ paddingBottom: "max(env(safe-area-inset-bottom), 0.75rem)" }}>
         <div className="mb-2 flex items-center justify-between gap-2">
@@ -841,7 +866,7 @@ export default function LiveScan() {
           <button type="button" onClick={() => setGameOpen(true)} className="cam-glass flex w-24 items-center justify-center gap-1 truncate rounded-full px-3 py-2 text-xs font-medium">
             {gameMeta.label}<ChevronDown className="h-3.5 w-3.5 shrink-0" />
           </button>
-          <button type="button" aria-label="Capture" onClick={shutter} disabled={perm !== "live" || scanKind === "barcode" || busy}
+          <button type="button" aria-label="Capture" onClick={shutter} disabled={perm !== "live" || scanKind === "barcode" || busy || !!rejection}
             className="flex h-[4.5rem] w-[4.5rem] items-center justify-center rounded-full border-4 border-[hsl(var(--cam-fg))] disabled:opacity-40">
             <span className={`h-14 w-14 rounded-full ${pill.state === "capturing" ? "cam-ok-bg" : "bg-[hsl(var(--cam-fg))]"}`} />
           </button>

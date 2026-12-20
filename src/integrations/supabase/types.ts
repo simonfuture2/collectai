@@ -2726,6 +2726,46 @@ export type Database = {
         }
         Relationships: []
       }
+      scan_events: {
+        Row: {
+          blurry: boolean
+          card_cut_off: boolean
+          created_at: string
+          glare_on_text: boolean
+          id: string
+          image_type: string
+          readable: boolean
+          reason: string
+          too_dark: boolean
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          blurry?: boolean
+          card_cut_off?: boolean
+          created_at?: string
+          glare_on_text?: boolean
+          id?: string
+          image_type: string
+          readable?: boolean
+          reason: string
+          too_dark?: boolean
+          user_id: string
+        }
+        Update: {
+          blurry?: boolean
+          card_cut_off?: boolean
+          created_at?: string
+          glare_on_text?: boolean
+          id?: string
+          image_type?: string
+          readable?: boolean
+          reason?: string
+          too_dark?: boolean
+          user_id?: string
+        }
+        Relationships: []
+      }
       sealed_chase_cache: {
         Row: {
           cache_key: string

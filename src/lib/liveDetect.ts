@@ -90,10 +90,10 @@ export const PILL: Record<ScanState, string> = {
 };
 
 /* ------------------------------ scanner phases ------------------------------ */
-export type ScanPhase = "idle" | "searching" | "tracking" | "steady" | "capturing" | "checking" | "result" | "error" | "cooldown";
+export type ScanPhase = "idle" | "searching" | "tracking" | "steady" | "capturing" | "checking" | "result" | "error" | "cooldown" | "rejected";
 
 /** Phases where the frame loop must not analyse frames. */
-export const loopPaused = (p: ScanPhase) => p === "capturing" || p === "checking" || p === "idle";
+export const loopPaused = (p: ScanPhase) => p === "capturing" || p === "checking" || p === "idle" || p === "rejected";
 
 /** Cooldown ends when the card has left the frame, or a clearly different card is in view. */
 export function cooldownDone(i: { now: number; lastSeen: number; hashDist: number | null }): "left" | "new" | null {
