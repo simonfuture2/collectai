@@ -19,13 +19,11 @@ export const LIVE = {
   CANNY_LOW: 50,
   CANNY_HIGH: 150,
   APPROX_EPS: 0.02,
-  OUT_W: 630,
-  OUT_H: 880,
+  CROP_PAD: 0.05,           // extra margin kept around the card on every side
+  MAX_LONG_EDGE: 2000,      // sent card keeps its real size up to this (px)
   JPEG_QUALITY: 0.85,
-  DUP_HAMMING_MAX: 10,
   ERROR_PAUSE_MS: 2_000,
   RESULT_MS: 1_200,         // show "Found – name" this long
-  LEAVE_MS: 400,            // no card this long ends the cooldown
 } as const;
 
 export type Pt = { x: number; y: number };
@@ -68,17 +66,40 @@ export function quadMotion(a: Quad | null, b: Quad | null): number {
   return a.reduce((s, p, i) => s + dist(p, b[i]), 0) / 4;
 }
 
-export const isLandscape = (q: Quad) => { const { w, h } = quadSize(q); return w > h; };
+/** Widens a quad by `pad` of its size on every side (about its centre), kept inside a w×h picture. */
+export function padQuad(q: Quad, pad: number, w: number, h: number): Quad {
+  const cx = (q[0].x + q[1].x + q[2].x + q[3].x) / 4, cy = (q[0].y + q[1].y + q[2].y + q[3].y) / 4, k = 1 + 2 * pad;
+  const clamp = (v: number, max: number) => Math.min(max, Math.max(0, v));
+  return q.map(p => ({ x: clamp(cx + (p.x - cx) * k, w), y: clamp(cy + (p.y - cy) * k, h) })) as Quad;
+}
+
+/** Output size for a flattened card: its real size in the photo, shrunk only when the long edge passes `maxLong`. */
+export function cardOutputSize(q: Quad, maxLong: number = LIVE.MAX_LONG_EDGE): { w: number; h: number } {
+  const { w, h } = quadSize(q);
+  const k = Math.min(1, maxLong / Math.max(w, h, 1));
+  return { w: Math.max(1, Math.round(w * k)), h: Math.max(1, Math.round(h * k)) };
+}
+
+/** On-screen guide box (63:88): 60% of screen height in portrait, 70% in landscape, clear of the side controls. */
+export const GUIDE = { PORTRAIT_H: 0.6, LANDSCAPE_H: 0.7, PORTRAIT_SIDE: 68, PORTRAIT_TOP: 64, LANDSCAPE_LEFT: 236, LANDSCAPE_RIGHT: 152, HINT_ROOM: 56 } as const;
+/** `bottomTop` is where the portrait bottom controls start (0 = unknown); the box shrinks rather than run under them. */
+export function guideBox(cw: number, ch: number, bottomTop = 0): { x: number; y: number; w: number; h: number } {
+  const land = cw > ch;
+  const room = Math.max(80, land ? cw - GUIDE.LANDSCAPE_LEFT - GUIDE.LANDSCAPE_RIGHT : cw - 2 * GUIDE.PORTRAIT_SIDE);
+  const top = land ? 8 : GUIDE.PORTRAIT_TOP;
+  const bottom = land ? ch - GUIDE.HINT_ROOM : bottomTop > 0 ? bottomTop - 8 : ch;
+  const h = Math.min(ch * (land ? GUIDE.LANDSCAPE_H : GUIDE.PORTRAIT_H), room / LIVE.CARD_ASPECT, Math.max(80, bottom - top));
+  const w = h * LIVE.CARD_ASPECT;
+  // Landscape: centred with room for the hint line right under it. Portrait: sits right above the hint line and tray.
+  const want = land ? (top + bottom - h) / 2 : bottomTop > 0 ? bottom - h : ch * 0.4 - h / 2;
+  const y = Math.min(Math.max(want, top), Math.max(top, bottom - h));
+  // Centred on the screen; on a narrow landscape phone it slides just far enough to clear the side columns.
+  const x = land ? Math.min(Math.max((cw - w) / 2, GUIDE.LANDSCAPE_LEFT), Math.max(GUIDE.LANDSCAPE_LEFT, cw - GUIDE.LANDSCAPE_RIGHT - w)) : (cw - w) / 2;
+  return { x, y, w, h };
+}
 
 /* ------------------------------ scan state ------------------------------ */
 export type ScanState = "searching" | "closer" | "steady" | "capturing";
-
-export function scanState(i: { found: boolean; coverage: number; capturing: boolean }): ScanState {
-  if (i.capturing) return "capturing";
-  if (!i.found) return "searching";
-  if (i.coverage < LIVE.CLOSER_BELOW) return "closer";
-  return "steady";
-}
 
 export const FALLBACK_HINT = "Line the card up in the box, then tap the button.";
 
@@ -90,47 +111,18 @@ export const PILL: Record<ScanState, string> = {
 };
 
 /* ------------------------------ scanner phases ------------------------------ */
-export type ScanPhase = "idle" | "searching" | "tracking" | "steady" | "capturing" | "checking" | "result" | "error" | "cooldown" | "rejected";
+export type ScanPhase = "idle" | "searching" | "tracking" | "steady" | "capturing" | "checking" | "result" | "error" | "rejected";
 
 /** Phases where the frame loop must not analyse frames. */
 export const loopPaused = (p: ScanPhase) => p === "capturing" || p === "checking" || p === "idle" || p === "rejected";
-
-/** Cooldown ends when the card has left the frame, or a clearly different card is in view. */
-export function cooldownDone(i: { now: number; lastSeen: number; hashDist: number | null }): "left" | "new" | null {
-  if (!i.lastSeen || i.now - i.lastSeen >= LIVE.LEAVE_MS) return "left";
-  if (i.hashDist != null && i.hashDist > LIVE.DUP_HAMMING_MAX) return "new";
-  return null;
-}
 
 /** Live (not capturing) phase from detection results. */
 export const trackPhase = (found: boolean, coverage: number): ScanPhase =>
   !found ? "searching" : coverage < LIVE.CLOSER_BELOW ? "tracking" : "steady";
 
-/* ------------------------------ duplicate guard ------------------------------ */
-/** 64-bit difference hash from a 9×8 grayscale grid (row-major, 72 values). Hex string. */
-export function dHash(gray9x8: ArrayLike<number>): string {
-  let bits = "";
-  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) bits += gray9x8[y * 9 + x] > gray9x8[y * 9 + x + 1] ? "1" : "0";
-  let hex = "";
-  for (let i = 0; i < 64; i += 4) hex += parseInt(bits.slice(i, i + 4), 2).toString(16);
-  return hex;
-}
-
-export function hamming(a: string, b: string): number {
-  if (a.length !== b.length) return 64;
-  let d = 0;
-  for (let i = 0; i < a.length; i++) {
-    let x = parseInt(a[i], 16) ^ parseInt(b[i], 16);
-    while (x) { d += x & 1; x >>= 1; }
-  }
-  return d;
-}
-
-export const isDuplicate = (h: string, last: string | null) => !!last && hamming(h, last) <= LIVE.DUP_HAMMING_MAX;
-
 /* ------------------------------ pickers ------------------------------ */
 export const GAMES: { id: string; label: string; category?: string }[] = [
-  { id: "auto", label: "Auto" },
+  { id: "auto", label: "Any game" },
   { id: "pokemon", label: "Pokémon", category: "pokemon-cards" },
   { id: "onepiece", label: "One Piece", category: "onepiece-cards" },
   { id: "magic", label: "Magic", category: "magic-cards" },
@@ -267,10 +259,9 @@ export function detectCard(cv: CV, frame: HTMLCanvasElement): Detection | null {
   }
 }
 
-/** Flattens the quad (in `source` pixel coords) into an upright card canvas. */
+/** Flattens the quad (in `source` pixel coords) into an upright card canvas at the card's real size. */
 export function warpCard(cv: CV, source: HTMLCanvasElement, quad: Quad): HTMLCanvasElement {
-  const land = isLandscape(quad);
-  const ow = land ? LIVE.OUT_H : LIVE.OUT_W, oh = land ? LIVE.OUT_W : LIVE.OUT_H;
+  const { w: ow, h: oh } = cardOutputSize(quad);
   const src = cv.imread(source), dst = new cv.Mat();
   const from = cv.matFromArray(4, 1, cv.CV_32FC2, quad.flatMap(p => [p.x, p.y]));
   const to = cv.matFromArray(4, 1, cv.CV_32FC2, [0, 0, ow, 0, ow, oh, 0, oh]);
@@ -283,22 +274,14 @@ export function warpCard(cv: CV, source: HTMLCanvasElement, quad: Quad): HTMLCan
   return out;
 }
 
-/** Plain crop (fallback mode): the axis-aligned rect of the quad. */
+/** Plain crop (fallback mode): the axis-aligned rect of the quad, at its real size. */
 export function cropCard(source: HTMLCanvasElement, quad: Quad): HTMLCanvasElement {
   const xs = quad.map(p => p.x), ys = quad.map(p => p.y);
   const x0 = Math.max(0, Math.min(...xs)), y0 = Math.max(0, Math.min(...ys));
   const w = Math.min(source.width - x0, Math.max(...xs) - x0), h = Math.min(source.height - y0, Math.max(...ys) - y0);
-  const land = w > h;
+  const k = Math.min(1, LIVE.MAX_LONG_EDGE / Math.max(w, h, 1));
   const out = document.createElement("canvas");
-  out.width = land ? LIVE.OUT_H : LIVE.OUT_W; out.height = land ? LIVE.OUT_W : LIVE.OUT_H;
+  out.width = Math.max(1, Math.round(w * k)); out.height = Math.max(1, Math.round(h * k));
   out.getContext("2d")!.drawImage(source, x0, y0, w, h, 0, 0, out.width, out.height);
   return out;
-}
-
-/** dHash of a canvas. */
-export function canvasHash(c: HTMLCanvasElement): string {
-  const t = document.createElement("canvas"); t.width = 9; t.height = 8;
-  const ctx = t.getContext("2d", { willReadFrequently: true })!;
-  ctx.drawImage(c, 0, 0, 9, 8);
-  return dHash(toGray(ctx.getImageData(0, 0, 9, 8).data));
 }

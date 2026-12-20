@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Loader2, Sparkles, Plus, ExternalLink, Check, BookmarkPlus } from "lucide-react";
+import { Loader2, Plus, ExternalLink, Check, BookmarkPlus } from "lucide-react";
 import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
 import { Button } from "@/components/ui/button";
 import PriceChartingAttribution from "@/components/PriceChartingAttribution";
@@ -11,10 +11,10 @@ import { ebaySoldUrl, selectedOf, type LiveTile, type ScanMode } from "./types";
 const PRICE_TILES: [string, string][] = [["ungraded", "Ungraded"], ["grade9", "PSA 9"], ["psa10", "PSA 10"], ["bgs10", "BGS 10"]];
 const fmt = cardMoney;
 
-export default function CardSheet({ tile, mode, onClose, onSelect, onSave, onFull, busy, cost }: {
+export default function CardSheet({ tile, mode, onClose, onSelect, onSave, busy, notice }: {
   tile: LiveTile | null; mode: ScanMode; onClose: () => void;
-  onSelect: (productId: number) => void; onSave: () => void; onFull: () => void;
-  busy: "save" | "full" | null; cost: string;
+  onSelect: (productId: number) => void; onSave: () => void;
+  busy: boolean; notice?: { text: string; error: boolean } | null;
 }) {
   const c = tile ? selectedOf(tile) : null;
   const others = tile?.candidates ?? [];
@@ -35,7 +35,7 @@ export default function CardSheet({ tile, mode, onClose, onSelect, onSave, onFul
               <DrawerTitle className="font-display text-lg">{tile.sealed?.name}</DrawerTitle>
               <p className="text-sm text-muted-foreground">{tile.sealed?.set}</p>
               <p className="mt-2 font-display text-3xl font-bold font-numeric">{fmt(tile.sealed?.price)}</p>
-              <PriceChartingAttribution url={tile.sealed?.url} className="mt-1" />
+              <PriceChartingAttribution url={tile.sealed?.url} className="mt-1" linkClassName="min-h-12" />
               <h3 className="mt-4 text-sm font-semibold">Chase cards</h3>
               {tile.sealed?.chase.length ? (
                 <ol className="mt-1 space-y-1">
@@ -46,7 +46,7 @@ export default function CardSheet({ tile, mode, onClose, onSelect, onSave, onFul
                   ))}
                 </ol>
               ) : <p className="text-sm text-muted-foreground">No chase list for this set yet.</p>}
-              <a href={ebaySoldUrl(tile.sealed?.name ?? "")} target="_blank" rel="noreferrer" className="mt-4 inline-flex items-center gap-1 text-sm text-primary">
+              <a href={ebaySoldUrl(tile.sealed?.name ?? "")} target="_blank" rel="noreferrer" className="mt-2 inline-flex min-h-12 items-center gap-1 text-sm text-primary">
                 See sold listings <ExternalLink className="h-3.5 w-3.5" /></a>
             </div>
           ) : tile && (
@@ -72,8 +72,8 @@ export default function CardSheet({ tile, mode, onClose, onSelect, onSave, onFul
                   {finishUnknown && <p className="mt-1 text-sm text-muted-foreground">Is your card shiny all over, or just the background?</p>}
                   <div className="mt-2 flex gap-2 overflow-x-auto snap-x pb-1">
                     {others.map(o => (
-                      <button key={o.productId} type="button" disabled={busy !== null} onClick={() => onSelect(o.productId)}
-                        className="snap-start w-32 shrink-0 rounded-xl border border-border p-2 text-left">
+                      <button key={o.productId} type="button" disabled={busy} onClick={() => onSelect(o.productId)}
+                        className="snap-start min-h-14 w-32 shrink-0 rounded-xl border border-border p-2 text-left">
                         {tile.preview && anchor && (c || (tile.printed?.name && tile.printed?.collector_number)) && samePrinting(o, anchor) && <div className="mb-1.5 h-24 overflow-hidden rounded-md"><img src={tile.preview} alt="Your scan" className="h-full w-full object-contain" /></div>}
                         <span className="mb-1 inline-block rounded-full bg-primary/15 px-2 py-0.5 text-[10px] text-primary">{finishOf(o.name)}</span>
                         <p className="line-clamp-2 text-xs font-semibold leading-tight">{o.name}</p>
@@ -95,20 +95,24 @@ export default function CardSheet({ tile, mode, onClose, onSelect, onSave, onFul
                       </div>
                     ))}
                   </div>
-                  <PriceChartingAttribution productId={c.productId} url={c.url} className="mt-2" />
+                  <PriceChartingAttribution productId={c.productId} url={c.url} className="mt-2" linkClassName="min-h-12" />
                   <ShopOffer value={Number(c.ladder?.ungraded)} />
                 </>
               ) : <p className="mt-4 text-sm text-muted-foreground">Pick the card and finish that match yours. Prices appear after you choose.</p>}
 
               <div className="mt-5 space-y-2">
+                {notice && (
+                  <p role={notice.error ? "alert" : "status"} data-testid="sheet-notice"
+                    className={`rounded-xl px-3 py-3 text-center text-sm font-semibold ${notice.error ? "bg-destructive/15 text-destructive" : "bg-primary/15 text-primary"}`}>{notice.text}</p>
+                )}
                 {c && (
-                  <Button className="w-full gradient-primary" disabled={saved || busy !== null} onClick={onSave}>
-                    {busy === "save" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : mode === "insight" ? <BookmarkPlus className="mr-2 h-4 w-4" /> : <Plus className="mr-2 h-4 w-4" />}
+                  <Button className="h-14 w-full gradient-primary text-base" disabled={saved || busy} onClick={onSave}>
+                    {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : mode === "insight" ? <BookmarkPlus className="mr-2 h-4 w-4" /> : <Plus className="mr-2 h-4 w-4" />}
                     {saved ? "Saved" : saveLabel}
                   </Button>
                 )}
                 <a href={ebaySoldUrl(c ? `${name} ${c.number ?? ""} ${c.set ?? ""}` : "")} target="_blank" rel="noreferrer"
-                  className="flex items-center justify-center gap-1 py-1 text-sm text-primary">See sold listings <ExternalLink className="h-3.5 w-3.5" /></a>
+                  className="flex min-h-12 items-center justify-center gap-1 text-sm text-primary">See sold listings <ExternalLink className="h-3.5 w-3.5" /></a>
               </div>
             </>
           )}
@@ -132,7 +136,7 @@ function ShopOffer({ value }: { value: number }) {
       </div>
       <label className="flex items-center gap-1 text-sm">
         <input type="number" min={1} max={100} value={pct} onChange={(e) => setPct(Number(e.target.value))} aria-label="Buy offer percent"
-          className="w-16 rounded-md border border-border bg-background px-2 py-1 text-right" />%
+          className="h-12 w-16 rounded-md border border-border bg-background px-2 text-right" />%
       </label>
     </div>
   );

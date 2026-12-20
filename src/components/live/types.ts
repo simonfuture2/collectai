@@ -1,6 +1,6 @@
 import type { PriceCandidate } from "@/lib/packRip";
 
-export type ScanMode = "price" | "collection" | "insight";
+export type ScanMode = "price" | "insight";
 
 export type SealedChase = { rank: number; name: string; rawPrice: number | null; psa10?: number | null };
 
@@ -10,7 +10,6 @@ export type LiveTile = {
   status: "checking" | "done" | "nomatch";
   preview: string | null;     // object URL or signed URL of the flattened card
   imagePath: string | null;
-  backPath?: string | null;   // back photo (collection saves need it)
   matchLevel?: "EXACT" | "PARTIAL" | "NONE";
   needsConfirmation?: boolean;
   printed?: { name?: string; collector_number?: string; set_total?: string; set?: string; variant?: string };
@@ -35,7 +34,7 @@ export const isDuplicateTile = (tiles: LiveTile[], candidate: LiveTile) => {
   });
 };
 
-export const MODE_LABEL: Record<ScanMode, string> = { price: "Price check", collection: "Add to collection", insight: "Insights" };
+export const MODE_LABEL: Record<ScanMode, string> = { price: "Price check", insight: "Insights" };
 
 export const ebaySoldUrl = (q: string) =>
   `https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(q)}&LH_Sold=1&LH_Complete=1`;

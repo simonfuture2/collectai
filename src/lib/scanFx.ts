@@ -132,11 +132,11 @@ export function drawScanFx(ctx: CanvasRenderingContext2D, f: FxInput) {
     const pop = !reduced && f.resultAge < 250 ? 1 + Math.sin((f.resultAge / 250) * Math.PI) * 0.6 : 1;
     ctx.lineWidth = 6; corners(ctx, q, 26 * pop);
     ctx.restore();
-    if (phase === "result" || phase === "cooldown") return;
+    if (phase === "result") return;
   }
 
   // Searching: neutral breathing guide corners. Laser effects start only after a capture.
-  if (phase === "searching" || phase === "idle" || phase === "cooldown" || phase === "rejected" || (phase === "error" && reduced)) {
+  if (phase === "searching" || phase === "idle" || phase === "rejected" || (phase === "error" && reduced)) {
     const br = reduced ? 0.6 : 0.4 + 0.4 * (0.5 - 0.5 * Math.cos((now / FX.SEARCH_BREATHE_MS) * Math.PI * 2));
     ctx.save();
     ctx.strokeStyle = phase === "error" ? f.a("err", 0.8) : f.a("fg", br); ctx.lineWidth = 3; corners(ctx, q, 26);

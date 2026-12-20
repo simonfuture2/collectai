@@ -1,5 +1,10 @@
 # Roadmap
 
+## Scan screens final polish
+- [x] Full-size still, 5% padded crop, continuous focus where offered
+- [x] Landscape layout without overlap, 48/56 px buttons, messages in the frame or card sheet
+- [x] Leftover auto-scan and old ranking code removed; tests and six-size browser check
+
 ## Scan tutorials
 - [x] Price Check and Add to Collection tutorials, saved per account, Dashboard "Show scan tips" switch
 - [x] Tests and signed-in browser checks (iPad portrait/landscape, phone)

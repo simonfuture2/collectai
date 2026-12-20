@@ -1,11 +1,10 @@
 // Live scanner state machine (see liveDetect.ts for the pure transition rules).
 // Everything the frame loop reads lives in refs; React state is only a mirror for rendering.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { LIVE, type ScanPhase } from "@/lib/liveDetect";
+import type { ScanPhase } from "@/lib/liveDetect";
 
 export type ScanDebug = {
   fps: number; detMs: number; found: boolean; area: number; sharpness: number; motion: number;
-  hashDist: number | null; cooldownMs: number;
 };
 
 export function useLiveScanner() {
@@ -14,7 +13,7 @@ export function useLiveScanner() {
 
   const phaseSince = useRef(0);
   const resultUntil = useRef(0);
-  const debugRef = useRef<ScanDebug>({ fps: 0, detMs: 0, found: false, area: 0, sharpness: 0, motion: 0, hashDist: null, cooldownMs: 0 });
+  const debugRef = useRef<ScanDebug>({ fps: 0, detMs: 0, found: false, area: 0, sharpness: 0, motion: 0 });
   const frameTimes = useRef<number[]>([]);
   const [debug, setDebug] = useState<ScanDebug>(debugRef.current);
 
@@ -40,6 +39,5 @@ export function useLiveScanner() {
   return {
     phase, phaseRef, setPhase, phaseSince, resultUntil,
     debugRef, debug, tickFrame,
-    RESULT_MS: LIVE.RESULT_MS,
   };
 }

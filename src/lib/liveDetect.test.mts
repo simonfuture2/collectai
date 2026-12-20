@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  LIVE, PILL, FALLBACK_HINT, categoryFor, coverageOk, dHash, emaQuad, errorPill, hamming, isDuplicate, nextLanguage,
-  orderCorners, quadMotion, scanState, shapeKind, cooldownDone, trackPhase, loopPaused, type Quad,
+  LIVE, GAMES, GUIDE, PILL, FALLBACK_HINT, cardOutputSize, categoryFor, coverageOk, emaQuad, errorPill, guideBox, nextLanguage,
+  orderCorners, padQuad, quadMotion, shapeKind, trackPhase, loopPaused, type Quad,
 } from "./liveDetect.ts";
 
 test("card shape accepted in portrait and landscape within ±15%, other shapes rejected", () => {
@@ -32,30 +32,12 @@ test("smoothing moves part of the way and motion measures average corner shift",
   assert.equal(quadMotion(a, b), 10);
 });
 
-test("pill states: searching, move closer under 25% coverage, hold steady, checking", () => {
-  assert.equal(scanState({ found: false, coverage: 0, capturing: false }), "searching");
-  assert.equal(scanState({ found: true, coverage: 0.2, capturing: false }), "closer");
-  assert.equal(scanState({ found: true, coverage: 0.4, capturing: false }), "steady");
-  assert.equal(scanState({ found: true, coverage: 0.4, capturing: true }), "capturing");
-});
-
-test("duplicate guard blocks hashes within Hamming distance 10", () => {
-  const grid = Array.from({ length: 72 }, (_, i) => (i * 37) % 255);
-  const h = dHash(grid);
-  assert.equal(h.length, 16);
-  assert.equal(hamming(h, h), 0);
-  assert.equal(isDuplicate(h, h), true);
-  const flipped = h.split("").map(c => (15 - parseInt(c, 16)).toString(16)).join("");
-  assert.equal(hamming(h, flipped), 64);
-  assert.equal(isDuplicate(h, flipped), false);
-  assert.equal(isDuplicate(h, null), false);
-});
-
 test("game picker maps to existing price-check categories; Auto/Sports/Other send none", () => {
   assert.equal(categoryFor("pokemon"), "pokemon-cards");
   assert.equal(categoryFor("dragonball"), "dragon-ball-cards");
   assert.equal(categoryFor("auto"), undefined);
   assert.equal(categoryFor("sports"), undefined);
+  assert.equal(GAMES[0].label, "Any game");
 });
 
 test("language button cycles Any → English → Japanese → Korean → Chinese → Any", () => {
@@ -70,20 +52,6 @@ test("errors read in plain words, including the hourly limit", () => {
   assert.equal(errorPill(503).text, "Busy – trying again");
 });
 
-test("cooldown ends when the card leaves for 400 ms", () => {
-  assert.equal(cooldownDone({ now: 1399, lastSeen: 1000, hashDist: 0 }), null);
-  assert.equal(cooldownDone({ now: 1400, lastSeen: 1000, hashDist: 0 }), "left");
-});
-
-test("cooldown ends when a different card appears (distance over 10), not the same card", () => {
-  assert.equal(cooldownDone({ now: 1000, lastSeen: 1000, hashDist: 10 }), null);
-  assert.equal(cooldownDone({ now: 1000, lastSeen: 1000, hashDist: 11 }), "new");
-});
-
-test("same card held still never leaves cooldown", () => {
-  for (let t = 100; t <= 10_000; t += 100) assert.equal(cooldownDone({ now: t, lastSeen: t, hashDist: 2 }), null);
-});
-
 test("error pause is 2 seconds and result shows for 1.2 seconds", () => {
   assert.equal(LIVE.ERROR_PAUSE_MS, 2000);
   assert.equal(LIVE.RESULT_MS, 1200);
@@ -91,7 +59,7 @@ test("error pause is 2 seconds and result shows for 1.2 seconds", () => {
 
 test("loop pauses only while capturing/checking or before the camera is ready", () => {
   for (const p of ["capturing", "checking", "idle"] as const) assert.equal(loopPaused(p), true);
-  for (const p of ["searching", "tracking", "steady", "result", "cooldown", "error"] as const) assert.equal(loopPaused(p), false);
+  for (const p of ["searching", "tracking", "steady", "result", "error"] as const) assert.equal(loopPaused(p), false);
 });
 
 test("detection chooses hints only and fallback always asks for a shutter tap", () => {
@@ -102,4 +70,55 @@ test("detection chooses hints only and fallback always asks for a shutter tap", 
   assert.equal(PILL.closer, "Move closer");
   assert.equal(PILL.steady, "Hold still");
   assert.equal(FALLBACK_HINT, "Line the card up in the box, then tap the button.");
+});
+
+const rect = (x: number, y: number, w: number, h: number): Quad => [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }];
+
+test("the crop keeps 5% of the card's size around it on every side", () => {
+  assert.equal(LIVE.CROP_PAD, 0.05);
+  const p = padQuad(rect(100, 100, 630, 880), LIVE.CROP_PAD, 4000, 3000);
+  assert.deepEqual(p.map(c => [Math.round(c.x), Math.round(c.y)]), [[69, 56], [762, 56], [762, 1024], [69, 1024]]);
+});
+
+test("padding never leaves the photo", () => {
+  const p = padQuad(rect(0, 10, 630, 880), 0.05, 640, 895);
+  assert.deepEqual(p.map(c => [Math.round(c.x), Math.round(c.y)]), [[0, 0], [640, 0], [640, 895], [0, 895]]);
+});
+
+test("the sent card keeps its real size and is only shrunk past 2000 px", () => {
+  assert.deepEqual(cardOutputSize(rect(0, 0, 900, 1257)), { w: 900, h: 1257 });
+  assert.deepEqual(cardOutputSize(rect(0, 0, 2148, 3000)), { w: 1432, h: 2000 });
+  assert.deepEqual(cardOutputSize(rect(0, 0, 1257, 900)), { w: 1257, h: 900 });
+});
+
+test("guide box is a 63:88 card, 60% tall in portrait and 70% in landscape", () => {
+  for (const [cw, ch, share] of [[820, 1180, 0.6], [1180, 820, 0.7], [844, 390, 0.7]] as const) {
+    const g = guideBox(cw, ch);
+    assert.ok(Math.abs(g.h - ch * share) < 0.5, `${cw}x${ch}`);
+    assert.ok(Math.abs(g.w / g.h - 63 / 88) < 1e-9);
+    assert.ok(Math.abs(g.x + g.w / 2 - cw / 2) < 1e-9);
+  }
+});
+
+test("guide box stays clear of the side controls and leaves room for the hint under it", () => {
+  for (const [cw, ch] of [[1180, 820], [844, 390], [667, 375], [568, 320], [1366, 1024]] as const) {
+    const g = guideBox(cw, ch);
+    assert.ok(g.x >= GUIDE.LANDSCAPE_LEFT, `left rail ${cw}x${ch}`);
+    assert.ok(g.x + g.w <= cw - GUIDE.LANDSCAPE_RIGHT, `right rail ${cw}x${ch}`);
+    assert.ok(g.y >= 8 && g.y + g.h + GUIDE.HINT_ROOM <= ch + 0.5, `hint room ${cw}x${ch}`);
+  }
+  for (const [cw, ch] of [[390, 844], [820, 1180], [320, 568]] as const) {
+    const g = guideBox(cw, ch);
+    assert.ok(g.x >= GUIDE.PORTRAIT_SIDE - 0.5 && g.x + g.w <= cw - GUIDE.PORTRAIT_SIDE + 0.5, `${cw}x${ch}`);
+  }
+});
+
+test("on a small phone the guide box shrinks instead of running under the bottom controls", () => {
+  const g = guideBox(375, 667, 380);
+  assert.ok(g.y >= GUIDE.PORTRAIT_TOP && g.y + g.h <= 372, JSON.stringify(g));
+  assert.ok(Math.abs(g.w / g.h - 63 / 88) < 1e-9);
+  // An iPad has the room, so it keeps the full 60%.
+  const pad = guideBox(820, 1180, 890);
+  assert.ok(Math.abs(pad.h - 708) < 0.5);
+  assert.equal(pad.y + pad.h, 882); // right above the hint line
 });

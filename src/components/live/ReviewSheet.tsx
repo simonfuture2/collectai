@@ -38,7 +38,7 @@ export default function ReviewSheet({ open, onOpenChange, tiles, onAdd, onClear 
             <span className="font-display text-xl font-bold font-numeric">{money(total)}</span>
           </div>
           <div className="mt-2 flex justify-end">
-            <button type="button" className="text-sm font-medium text-primary underline disabled:opacity-40" disabled={!eligible.length}
+            <button type="button" className="min-h-12 px-3 text-sm font-medium text-primary underline disabled:opacity-40" disabled={!eligible.length}
               onClick={() => setPicked(new Set(eligible.map(t => t.id)))}>Select all</button>
           </div>
           <ul className="mt-1 flex-1 space-y-1.5 overflow-y-auto">
@@ -47,7 +47,7 @@ export default function ReviewSheet({ open, onOpenChange, tiles, onAdd, onClear 
               const can = eligible.some(x => x.id === t.id);
               return (
                 <li key={t.id} onClick={() => can && toggle(t.id)}
-                  className={`flex items-center gap-3 rounded-xl bg-muted px-3 py-2 ${can ? "cursor-pointer" : ""}`}>
+                  className={`flex min-h-14 items-center gap-3 rounded-xl bg-muted px-3 py-2 ${can ? "cursor-pointer" : ""}`}>
                   <Checkbox checked={can && picked.has(t.id)} disabled={!can} aria-label={`Select ${c?.name ?? "scan"}`}
                     onClick={(e) => e.stopPropagation()} onCheckedChange={() => toggle(t.id)} />
                   <div className="h-12 w-9 shrink-0 overflow-hidden rounded bg-background">{t.preview && <img src={t.preview} alt="" className="h-full w-full object-cover" />}</div>
@@ -62,21 +62,21 @@ export default function ReviewSheet({ open, onOpenChange, tiles, onAdd, onClear 
           </ul>
 
           <div className="mt-4 space-y-2">
-            <Button className="w-full gradient-primary" disabled={!ids.length || !onAdd} onClick={() => onAdd?.(ids)}>
+            <Button className="h-14 w-full gradient-primary text-base" disabled={!ids.length || !onAdd} onClick={() => onAdd?.(ids)}>
               {ids.length ? `Add ${ids.length} card${ids.length === 1 ? "" : "s"}` : "Pick the cards to add"}
             </Button>
             <div className="flex gap-2">
-              <Button variant="ghost" className="flex-1" onClick={() => onOpenChange(false)}>Keep scanning</Button>
+              <Button variant="ghost" className="h-12 flex-1" onClick={() => onOpenChange(false)}>Keep scanning</Button>
               <AlertDialog>
-                <AlertDialogTrigger asChild><Button variant="ghost" className="flex-1 text-destructive">Clear</Button></AlertDialogTrigger>
+                <AlertDialogTrigger asChild><Button variant="ghost" className="h-12 flex-1 text-destructive">Clear</Button></AlertDialogTrigger>
                 <AlertDialogContent>
                   <AlertDialogHeader>
                     <AlertDialogTitle>Remove all your scans?</AlertDialogTitle>
                     <AlertDialogDescription>This clears the tray. Cards already saved to your collection are not affected.</AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>
-                    <AlertDialogCancel>Keep scans</AlertDialogCancel>
-                    <AlertDialogAction onClick={onClear}>Remove all</AlertDialogAction>
+                    <AlertDialogCancel className="h-12">Keep scans</AlertDialogCancel>
+                    <AlertDialogAction className="h-12" onClick={onClear}>Remove all</AlertDialogAction>
                   </AlertDialogFooter>
                 </AlertDialogContent>
               </AlertDialog>

@@ -1,2 +1,3 @@
 - Scanner search pages: src/lib/scannerPages.ts; routes/FAQ map over SCANNER_PAGES.
 - Public nav/footer links: only src/lib/siteNav.ts; pages use PublicHeader.
+- Scan cameras: both scan screens take constraints and the full-size still from src/lib/cameraStill.ts; frame position (guideBox) and crop padding are tested helpers in liveDetect.ts.

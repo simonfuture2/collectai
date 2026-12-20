@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { isAndroidApp, ANDROID_OUT_OF_CREDITS_MSG } from "@/lib/platform";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useLiveScanner } from "@/hooks/use-live-scanner";
 import { FX, drawScanFx, lerpQuad, type FxColors, type SQuad } from "@/lib/scanFx";
@@ -9,18 +8,17 @@ import {
   X, ChevronDown, HelpCircle, Zap, ZapOff, Volume2, VolumeX, ImageIcon, ArrowRight, Camera, Loader2, Check,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { useCredits } from "@/hooks/use-credits";
 import { useAdmin } from "@/hooks/use-admin";
-import { useToast } from "@/hooks/use-toast";
 import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
 import { Button } from "@/components/ui/button";
 import {
-  LIVE, GAMES, LANGUAGES, PILL, FALLBACK_HINT, categoryFor, canvasHash, cropCard, detectCard, emaQuad, errorPill,
-  loadOpenCV, cooldownDone, trackPhase, loopPaused, hamming, nextLanguage, quadMotion, warpCard,
+  LIVE, GAMES, LANGUAGES, PILL, FALLBACK_HINT, categoryFor, cropCard, detectCard, emaQuad, errorPill, guideBox,
+  loadOpenCV, trackPhase, loopPaused, nextLanguage, padQuad, quadMotion, warpCard,
   type LangId, type Quad, type ScanState,
 } from "@/lib/liveDetect";
 import { addToSession, clearSession, patchSession, readSession, removeFromSession, TRAY_LIMIT } from "@/lib/priceSession";
 import { rejectionText } from "@/lib/scanRejection";
+import { CAMERA_CONSTRAINTS, enableContinuousFocus, takeStill } from "@/lib/cameraStill";
 import { parallelOf, ungradedPrice } from "@/lib/priceLadder";
 import { readShopMode } from "@/lib/partnerShops";
 import type { PriceCandidate } from "@/lib/packRip";
@@ -55,15 +53,13 @@ const sessionEntry = (t: LiveTile) => {
     number: c?.number ?? null, set: c?.set ?? null, parallel: c ? parallelOf(c.name) : null, language: t.language,
     candidateCount: t.candidates.length, productId: c?.productId ?? null, savedCardId: t.savedCardId,
     candidates: t.candidates, selectedId: t.selectedId, matchLevel: t.matchLevel, needsConfirmation: !!t.needsConfirmation,
-    printed: t.printed, backPath: t.backPath ?? null,
+    printed: t.printed,
   };
 };
 
 export default function LiveScan() {
   const navigate = useNavigate();
-  const { toast } = useToast();
   const { isAdmin } = useAdmin();
-  const { credits, isPro, refresh: refreshCredits } = useCredits();
 
   const rootRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -71,11 +67,12 @@ export default function LiveScan() {
   const frameRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const bottomRef = useRef<HTMLDivElement>(null);
 
   const [userId, setUserId] = useState<string | null>(null);
   const [perm, setPerm] = useState<Perm>("checking");
   const [cvState, setCvState] = useState<"loading" | "ready" | "fallback">("loading");
-  const [pill, setPill] = useState<{ state: ScanState; text: string; progress: number; error?: boolean }>({ state: "searching", text: PILL.searching, progress: 0 });
+  const [pill, setPill] = useState<{ state: ScanState; text: string; error?: boolean }>({ state: "searching", text: PILL.searching });
   const [torchCap, setTorchCap] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
 
@@ -94,7 +91,10 @@ export default function LiveScan() {
   const [tiles, setTiles] = useState<LiveTile[]>([]);
   const [pendingTile, setPendingTile] = useState<LiveTile | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
-  const [sheetBusy, setSheetBusy] = useState<"save" | "full" | null>(null);
+  const [sheetBusy, setSheetBusy] = useState(false);
+  const [sheetNotice, setSheetNotice] = useState<{ text: string; error: boolean } | null>(null);
+  const [view, setView] = useState({ w: 0, h: 0, bottom: 0 });
+  useEffect(() => { setSheetNotice(null); }, [openId]);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const tutorial = useScanTutorial(userId, "price");
@@ -109,13 +109,9 @@ export default function LiveScan() {
   const quadRef = useRef<Quad | null>(null);       // smoothed, frame coords
   const rawQuadRef = useRef<Quad | null>(null);
   const lastSeenRef = useRef(0);
-  const firstSeenRef = useRef(0);
   const busyRef = useRef(false);
-  const capturingRef = useRef(false);
-  const pausedUntilRef = useRef(0);
-  const lastHashRef = useRef<string | null>(null);
+  const noticeUntilRef = useRef(0);
   const lastUpcRef = useRef<string | null>(null);
-  const pulseRef = useRef(0);
   const blockedRef = useRef(false);
   const tilesRef = useRef<LiveTile[]>([]);
   tilesRef.current = tiles;
@@ -144,7 +140,7 @@ export default function LiveScan() {
         id: s.priceCheckId, kind: "card", status: s.productId || s.price != null ? "done" : "nomatch", preview: null, imagePath: s.imagePath,
         candidates, selectedId: s.selectedId !== undefined ? s.selectedId : s.productId ?? null, language: s.language ?? null,
         savedCardId: s.savedCardId ?? null, at: s.at, matchLevel: s.matchLevel, needsConfirmation: false,
-        printed: s.printed, backPath: s.backPath ?? null,
+        printed: s.printed,
       };
     });
     setTiles(restored);
@@ -164,9 +160,7 @@ export default function LiveScan() {
   const startCamera = useCallback(async () => {
     setPerm("starting");
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false,
-      });
+      const stream = await navigator.mediaDevices.getUserMedia(CAMERA_CONSTRAINTS);
       streamRef.current = stream;
       lsSet(LS.camOk, "1");
       const v = videoRef.current;
@@ -174,6 +168,7 @@ export default function LiveScan() {
       const track = stream.getVideoTracks()[0];
       const caps = (track?.getCapabilities?.() ?? {}) as Record<string, unknown>;
       setTorchCap(!!caps.torch);
+      void enableContinuousFocus(track);
       setPerm("live");
     } catch (e) {
       const name = (e as Error)?.name;
@@ -250,30 +245,25 @@ export default function LiveScan() {
     } catch { /* ignore */ }
   }, [sound]);
 
+  /** A short notice on the hint line under the frame; hints come back after `ms`. */
   const flashPill = (text: string, ms = 1800, error = true) => {
-    setPill({ state: "searching", text, progress: 0, error });
-    pausedUntilRef.current = Math.max(pausedUntilRef.current, Date.now() + ms);
+    setPill({ state: "searching", text, error });
+    noticeUntilRef.current = performance.now() + ms;
   };
+  const release = () => { busyRef.current = false; setBusy(false); };
 
   /* ------------------------------ capture → price-check ------------------------------ */
-  const sendCard = useCallback(async (card: HTMLCanvasElement, skipDup = false) => {
-    if (!userId || busyRef.current) return;
-    if (tilesRef.current.length >= TRAY_LIMIT) {
-      flashPill(TRAY_FULL_TEXT, 1800, false);
-      return;
-    }
-    const hash = canvasHash(card);
-    void skipDup; // the cooldown (not this function) decides whether a card is new
-    busyRef.current = true; setBusy(true);
+  /** Sends one flattened card. The caller has already claimed busyRef. */
+  const sendCard = useCallback(async (card: HTMLCanvasElement, startedAt: number) => {
+    if (!userId) { release(); return; }
+    if (tilesRef.current.length >= TRAY_LIMIT) { release(); flashPill(TRAY_FULL_TEXT, 1800, false); return; }
     sc.setPhase("capturing");
     if (Capacitor.isNativePlatform()) Haptics.impact({ style: ImpactStyle.Medium }).catch(() => {}); else navigator.vibrate?.(8);
-    capturingRef.current = true; pulseRef.current = performance.now();
-    const seenAt = firstSeenRef.current || performance.now();
     const fallbackId = `tmp-${Date.now()}`;
     const blob: Blob | null = await new Promise(r => card.toBlob(r, "image/jpeg", LIVE.JPEG_QUALITY));
-    if (!blob) { busyRef.current = false; setBusy(false); capturingRef.current = false; return; }
+    if (!blob) { release(); sc.setPhase("searching"); flashPill("Couldn't take the photo. Try again."); return; }
     const preview = URL.createObjectURL(blob);
-    setPill({ state: "capturing", text: PILL.capturing, progress: 1 });
+    setPill({ state: "capturing", text: PILL.capturing });
     const path = `${userId}/live-${Date.now()}.jpg`;
     try {
       sc.setPhase("checking");
@@ -288,7 +278,7 @@ export default function LiveScan() {
         // Not a readable card front: nothing reaches the tray; hold the message until "Try again".
         URL.revokeObjectURL(preview);
         setRejection(data.noMatch ? data.message : rejectionText(data.reason));
-        setPill({ state: "searching", text: PILL.searching, progress: 0 });
+        setPill({ state: "searching", text: PILL.searching });
         sc.setPhase("rejected");
         return;
       }
@@ -296,7 +286,6 @@ export default function LiveScan() {
         const { status } = error ? await statusOf(error) : { status: 500 };
         throw Object.assign(new Error(data?.error || "failed"), { status });
       }
-      lastHashRef.current = hash;
       const candidates: PriceCandidate[] = data.candidates ?? [];
       const sel: PriceCandidate | null = data.needsConfirmation ? null : data.selected ?? candidates[0] ?? null;
       const id: string = data.priceCheckId ?? fallbackId;
@@ -307,7 +296,7 @@ export default function LiveScan() {
       };
       if (data.needsConfirmation) {
         setPendingTile(tile);
-        setPill({ state: "capturing", text: "Which one is yours?", progress: 0 });
+        setPill({ state: "capturing", text: "Which one is yours?" });
         sc.setPhase("result");
         return;
       }
@@ -329,10 +318,10 @@ export default function LiveScan() {
       const entry = sessionEntry(tile);
       if (entry) addToSession(entry);
       feedback();
-      const ms = Math.round(performance.now() - seenAt);
+      const ms = Math.round(performance.now() - startedAt);
       setMetrics(m => ({ ...m, lastMs: ms }));
-      console.log(`[live] card→price ${ms}ms server=${data.latencyMs}ms match=${sel?.name ?? "none"}`);
-      setPill({ state: "capturing", text: sel ? `Found – ${sel.name}` : "No match – tap the card below", progress: 0 });
+      console.log(`[live] tap→price ${ms}ms server=${data.latencyMs}ms photo=${card.width}x${card.height} match=${sel?.name ?? "none"}`);
+      setPill({ state: "capturing", text: sel ? `Found – ${sel.name}` : "No match – tap the card below" });
       sc.resultUntil.current = performance.now() + LIVE.RESULT_MS;
       sc.setPhase("result");
     } catch (e) {
@@ -340,23 +329,13 @@ export default function LiveScan() {
       URL.revokeObjectURL(preview);
       const { text } = errorPill(status);
       console.warn("[live] price-check failed", status, (e as Error).message);
-      setPill({ state: "searching", text, progress: 0, error: true });
-      lastHashRef.current = hash;
+      setPill({ state: "searching", text, error: true });
       sc.resultUntil.current = performance.now() + LIVE.ERROR_PAUSE_MS;
       sc.setPhase("error");
     } finally {
-      busyRef.current = false; setBusy(false); capturingRef.current = false;
-      firstSeenRef.current = 0;
+      release();
     }
   }, [userId, feedback]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const fullFrame = () => {
-    const v = videoRef.current!;
-    const c = document.createElement("canvas");
-    c.width = v.videoWidth; c.height = v.videoHeight;
-    c.getContext("2d")!.drawImage(v, 0, 0);
-    return c;
-  };
 
   /** Frame area ÷ on-screen visible area, so "Move closer" matches what the user sees (object-fit: cover crops). */
   const visibleShare = (v: HTMLVideoElement, FW: number, FH: number) => {
@@ -368,35 +347,61 @@ export default function LiveScan() {
     return vis > 0 ? (FW * FH) / vis : 1;
   };
 
+  /* ------------------------------ guide box ------------------------------ */
+  const land = view.w > view.h;
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const measure = () => setView(prev => {
+      const next = { w: root.clientWidth, h: root.clientHeight, bottom: bottomRef.current?.offsetTop ?? 0 };
+      return prev.w === next.w && prev.h === next.h && prev.bottom === next.bottom ? prev : next;
+    });
+    const ro = new ResizeObserver(measure);
+    ro.observe(root);
+    if (bottomRef.current) ro.observe(bottomRef.current);
+    measure();
+    return () => ro.disconnect();
+  }, [land, perm]);
+  const box = guideBox(view.w || 1, view.h || 1, view.bottom);
+  const boxRef = useRef(box);
+  boxRef.current = box;
+
   /** Guide quad in frame coords (fallback / manual without a detection). */
   const guideQuad = useCallback((): Quad | null => {
     const v = videoRef.current, root = rootRef.current;
     if (!v?.videoWidth || !root) return null;
     const cw = root.clientWidth, ch = root.clientHeight, vw = v.videoWidth, vh = v.videoHeight;
     const s = Math.max(cw / vw, ch / vh), ox = (cw - vw * s) / 2, oy = (ch - vh * s) / 2;
-    // Reserve 68 px on each side so the centred guide never runs under the right controls.
-    const targetHeight = ch * (cw > ch ? 0.70 : 0.60);
-    const gw = Math.min(targetHeight * 63 / 88, Math.max(80, cw - 136));
-    const gh = gw * 88 / 63;
-    const cx = cw / 2, cy = ch * 0.4;
+    const g = boxRef.current;
     const k = LIVE.FRAME_WIDTH / vw;
     const toF = (x: number, y: number) => ({ x: ((x - ox) / s) * k, y: ((y - oy) / s) * k });
-    return [toF(cx - gw / 2, cy - gh / 2), toF(cx + gw / 2, cy - gh / 2), toF(cx + gw / 2, cy + gh / 2), toF(cx - gw / 2, cy + gh / 2)];
+    return [toF(g.x, g.y), toF(g.x + g.w, g.y), toF(g.x + g.w, g.y + g.h), toF(g.x, g.y + g.h)];
   }, []);
 
-  const captureNow = useCallback((q: Quad | null) => {
+  /** Shutter only: one full-size still, cropped to the card (or the guide box) with 5% padding. */
+  const captureNow = useCallback(async (q: Quad | null) => {
     const v = videoRef.current;
-    if (!v?.videoWidth || !q) return;
-    const k = v.videoWidth / LIVE.FRAME_WIDTH;
-    const full = fullFrame();
-    const fq = q.map(p => ({ x: p.x * k, y: p.y * k })) as Quad;
-    const card = cvRef.current && cvStateRef.current === "ready" && !slowRef.current ? warpCard(cvRef.current, full, fq) : cropCard(full, fq);
-    sendCard(card);
+    if (!v?.videoWidth || !q || busyRef.current) return;
+    busyRef.current = true; setBusy(true);
+    sc.setPhase("capturing");
+    setPill({ state: "capturing", text: PILL.capturing });
+    const startedAt = performance.now();
+    try {
+      const still = await takeStill(streamRef.current?.getVideoTracks()[0], v, true);
+      if (!still) throw new Error("no picture");
+      const k = still.width / LIVE.FRAME_WIDTH;
+      const fq = padQuad(q.map(p => ({ x: p.x * k, y: p.y * k })) as Quad, LIVE.CROP_PAD, still.width, still.height);
+      const card = cvRef.current && cvStateRef.current === "ready" && !slowRef.current ? warpCard(cvRef.current, still, fq) : cropCard(still, fq);
+      await sendCard(card, startedAt);
+    } catch (e) {
+      console.warn("[live] capture failed", e);
+      release(); sc.setPhase("searching");
+      flashPill("Couldn't take the photo. Try again.");
+    }
   }, [sendCard]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ------------------------------ frame loop ------------------------------ */
   // One hint-only loop. It never captures; only the shutter calls captureNow.
-  const cooldownHashTick = useRef(0);
   useEffect(() => {
     if (perm !== "live" || scanKind !== "card" || !videoReady) return;
     if (!frameRef.current) frameRef.current = document.createElement("canvas");
@@ -434,7 +439,6 @@ export default function LiveScan() {
           motion = quadMotion(rawQuadRef.current, det.quad) / FW;
           rawQuadRef.current = det.quad;
           quadRef.current = emaQuad(quadRef.current, det.quad);
-          if (!lastSeenRef.current || now - lastSeenRef.current > LIVE.LOST_AFTER_MS) firstSeenRef.current = now;
           lastSeenRef.current = now; realCard = true;
           found = true; coverage = det.coverage * visibleShare(v, FW, FH);
           sharpness = det.sharpness;
@@ -450,39 +454,24 @@ export default function LiveScan() {
       dbg.found = realCard; dbg.area = Math.round(coverage * 100); dbg.sharpness = Math.round(sharpness);
       dbg.motion = Math.round(motion * 1000) / 1000;
 
-      // Result / error: hold the message, then cooldown.
+      // Result / error: hold the message, then go back to hints.
       if (phase === "result" || phase === "error") {
-        dbg.cooldownMs = Math.max(0, Math.round(sc.resultUntil.current - now));
-        if (now >= sc.resultUntil.current) sc.setPhase("cooldown");
-        return;
+        if (now < sc.resultUntil.current) return;
+        sc.setPhase("searching");
       }
-      // Cooldown: wait for the card to leave or a different card to appear.
-      if (phase === "cooldown") {
-        let dist: number | null = null;
-        if (realCard && quadRef.current && lastHashRef.current && (cooldownHashTick.current++ % 3 === 0)) {
-          try { dist = hamming(canvasHash(cropCard(frame, quadRef.current)), lastHashRef.current); dbg.hashDist = dist; } catch { /* ignore */ }
-        }
-        const why = cooldownDone({ now, lastSeen: realCard ? now : lastSeenRef.current, hashDist: dist });
-        dbg.cooldownMs = 0;
-        if (why) {
-          if (why === "left") lastHashRef.current = null;
-          firstSeenRef.current = realCard ? now : 0;
-          sc.setPhase("searching");
-          setPill({ state: "searching", text: PILL.searching, progress: 0 });
-        }
-        return;
-      }
+      // A short notice (already saved, tray full) stays readable before the hints return.
+      if (now < noticeUntilRef.current) return;
 
       if (!useCv) {
         sc.setPhase("searching");
-        setPill(p => p.text === FALLBACK_HINT && !p.error ? p : { state: "searching", text: FALLBACK_HINT, progress: 0 });
+        setPill(p => p.text === FALLBACK_HINT && !p.error ? p : { state: "searching", text: FALLBACK_HINT });
         return;
       }
       const next = trackPhase(found, coverage);
       sc.setPhase(next);
       const st: ScanState = next === "tracking" ? "closer" : next === "steady" ? "steady" : "searching";
       const text = PILL[st];
-      setPill(p => (p.state === st && p.text === text && !p.error ? p : { state: st, text, progress: 0 }));
+      setPill(p => (p.state === st && p.text === text && !p.error ? p : { state: st, text }));
     }, LIVE.FRAME_INTERVAL_MS);
     return () => clearInterval(id);
   }, [perm, scanKind, videoReady, guideQuad]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -546,8 +535,6 @@ export default function LiveScan() {
 
   const cvStateRef = useRef(cvState);
   cvStateRef.current = cvState;
-  const pillRef = useRef<ScanState>("searching");
-  pillRef.current = pill.state;
 
   /* ------------------------------ barcode mode ------------------------------ */
   const lookupBarcode = useCallback(async (upc: string) => {
@@ -555,13 +542,13 @@ export default function LiveScan() {
     lastUpcRef.current = upc; busyRef.current = true; setBusy(true);
     const tempId = `tmp-${Date.now()}`;
     setTiles(prev => [{ id: tempId, kind: "sealed", status: "checking", preview: null, imagePath: null, candidates: [], selectedId: null, language: null, savedCardId: null, at: Date.now() }, ...prev]);
-    setPill({ state: "capturing", text: "Looking up barcode…", progress: 1 });
+    setPill({ state: "capturing", text: "Looking up barcode…" });
     try {
       const { data, error } = await supabase.functions.invoke("price-check", { body: { action: "barcode", upc } });
       if (error || data?.error) throw new Error(data?.error || "failed");
       if (!data.found) {
         setTiles(prev => prev.filter(t => t.id !== tempId));
-        setPill({ state: "searching", text: "Barcode not in the price list", progress: 0, error: true });
+        setPill({ state: "searching", text: "Barcode not in the price list", error: true });
         return;
       }
       setTiles(prev => prev.map(t => (t.id === tempId ? {
@@ -569,10 +556,10 @@ export default function LiveScan() {
         sealed: { name: data.product.name, set: data.product.set, price: data.product.price, url: data.product.url, chase: data.chase ?? [] },
       } : t)));
       feedback();
-      setPill({ state: "searching", text: "Got it – next item", progress: 0 });
+      setPill({ state: "searching", text: "Got it – next item" });
     } catch {
       setTiles(prev => prev.filter(t => t.id !== tempId));
-      setPill({ state: "searching", text: "Busy – trying again", progress: 0, error: true });
+      setPill({ state: "searching", text: "Busy – trying again", error: true });
       lastUpcRef.current = null;
     } finally { busyRef.current = false; setBusy(false); }
   }, [feedback]);
@@ -583,7 +570,7 @@ export default function LiveScan() {
     if (!v) return;
     const c = overlayRef.current?.getContext("2d");
     if (c && overlayRef.current) c.clearRect(0, 0, overlayRef.current.width, overlayRef.current.height);
-    setPill({ state: "searching", text: "Point at a barcode", progress: 0 });
+    setPill({ state: "searching", text: "Point at a barcode" });
     let stop = () => {};
     let cancelled = false;
     const handle = (raw: string) => { const d = raw.replace(/\D/g, ""); if (d.length >= 8 && d.length <= 14 && !blockedRef.current) lookupBarcode(d); };
@@ -602,7 +589,7 @@ export default function LiveScan() {
         const controls = await reader.decodeFromVideoElement(v, (res) => { if (res) handle(res.getText()); });
         stop = () => controls.stop();
         if (cancelled) stop();
-      }).catch(() => setPill({ state: "searching", text: "Barcode reader unavailable", progress: 0, error: true }));
+      }).catch(() => setPill({ state: "searching", text: "Barcode reader unavailable", error: true }));
     }
     return () => { cancelled = true; stop(); };
   }, [perm, scanKind, lookupBarcode]);
@@ -611,12 +598,14 @@ export default function LiveScan() {
   const onGallery = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
     e.target.value = "";
-    if (!f) return;
+    if (!f || busyRef.current) return;
+    busyRef.current = true; setBusy(true);
+    const startedAt = performance.now();
     const img = new Image();
     img.src = URL.createObjectURL(f);
     await img.decode().catch(() => {});
     const full = document.createElement("canvas");
-    const scale = Math.min(1, 1920 / Math.max(img.naturalWidth, img.naturalHeight));
+    const scale = Math.min(1, 4000 / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
     full.width = Math.round(img.naturalWidth * scale); full.height = Math.round(img.naturalHeight * scale);
     full.getContext("2d")!.drawImage(img, 0, 0, full.width, full.height);
     URL.revokeObjectURL(img.src);
@@ -628,10 +617,11 @@ export default function LiveScan() {
         small.width = LIVE.FRAME_WIDTH; small.height = Math.round(full.height * LIVE.FRAME_WIDTH / full.width);
         small.getContext("2d")!.drawImage(full, 0, 0, small.width, small.height);
         const det = detectCard(cv, small);
-        if (det) { const k = full.width / LIVE.FRAME_WIDTH; card = warpCard(cv, full, det.quad.map(p => ({ x: p.x * k, y: p.y * k })) as Quad); }
+        if (det) { const k = full.width / LIVE.FRAME_WIDTH; card = warpCard(cv, full, padQuad(det.quad.map(p => ({ x: p.x * k, y: p.y * k })) as Quad, LIVE.CROP_PAD, full.width, full.height)); }
       }
     } catch { /* send the whole photo */ }
-    sendCard(card, true);
+    if (card === full) card = cropCard(full, [{ x: 0, y: 0 }, { x: full.width, y: 0 }, { x: full.width, y: full.height }, { x: 0, y: full.height }]);
+    void sendCard(card, startedAt);
   };
 
   /* ------------------------------ sheet actions ------------------------------ */
@@ -650,10 +640,10 @@ export default function LiveScan() {
     const t = openTile; if (!t) return;
     const o = t.candidates.find(c => c.productId === productId);
     if (!o) return;
-    setSheetBusy("save");
+    setSheetBusy(true); setSheetNotice(null);
     const { data, error } = await supabase.functions.invoke("price-check", { body: { action: "select", priceCheckId: t.id, productId } });
-    setSheetBusy(null);
-    if (error || data?.error) { toast({ title: "Couldn't save your choice", variant: "destructive" }); return; }
+    setSheetBusy(false);
+    if (error || data?.error) { setSheetNotice({ text: "Couldn't save your choice. Try again.", error: true }); return; }
     if (t.needsConfirmation) {
       const confirmed: LiveTile = { ...t, selectedId: productId, needsConfirmation: false, status: "done" };
       if (isDuplicateTile(tilesRef.current, confirmed)) {
@@ -663,7 +653,7 @@ export default function LiveScan() {
         return;
       }
       if (tilesRef.current.length >= TRAY_LIMIT) {
-        flashPill(TRAY_FULL_TEXT, 1800, false);
+        setSheetNotice({ text: TRAY_FULL_TEXT, error: true });
         return;
       }
       setTiles(prev => [confirmed, ...prev]); setPendingTile(null); setOpenId(t.id);
@@ -703,37 +693,14 @@ export default function LiveScan() {
     return cardId;
   }, []);
 
-  const fullOne = useCallback(async (id: string) => {
-    const t = tiles.find(x => x.id === id);
-    const cardId = t?.savedCardId ?? (await saveOne(id));
-    const { data, error } = await supabase.functions.invoke("reanalyze-card", { body: { cardId, priceOnlyUpgrade: true } });
-    if (error || data?.error) {
-      const { status, body } = error ? await statusOf(error) : { status: 400, body: data };
-      throw Object.assign(new Error(body?.error || data?.error || "Analysis could not start"), { status });
-    }
-    return cardId;
-  }, [tiles, saveOne]);
-
   const sheetSave = async () => {
     if (!openTile) return;
     if (mode !== "insight") { openCollect([openTile.id]); return; }
-    setSheetBusy("save");
+    setSheetBusy(true); setSheetNotice(null);
     const cardName = selectedOf(openTile)?.name ?? "this card";
-    try { await saveOne(openTile.id); toast({ title: "Saved to Insights", description: "Free · price only" }); }
-    catch (e) { toast({ title: `Couldn't save ${cardName}`, description: (e as Error).message, variant: "destructive" }); }
-    finally { setSheetBusy(null); }
-  };
-
-  const sheetFull = async () => {
-    if (!openTile) return;
-    if (!isPro && credits < 1) {
-      if (isAndroidApp()) { toast({ title: "No credits left", description: ANDROID_OUT_OF_CREDITS_MSG }); return; }
-      toast({ title: "No credits left", description: "Get credits or go Pro for full analysis." }); navigate("/pricing"); return;
-    }
-    setSheetBusy("full");
-    try { const cardId = await fullOne(openTile.id); refreshCredits(); toast({ title: "Full analysis started" }); stopCamera(); navigate(`/card/${cardId}`); }
-    catch (e) { toast({ title: `Analysis could not start for ${selectedOf(openTile)?.name ?? "this card"}`, description: (e as Error).message, variant: "destructive" }); }
-    finally { setSheetBusy(null); }
+    try { await saveOne(openTile.id); setSheetNotice({ text: "Saved to Insights. Free, price only.", error: false }); }
+    catch (e) { setSheetNotice({ text: `Couldn't save ${cardName}: ${(e as Error).message}`, error: true }); }
+    finally { setSheetBusy(false); }
   };
 
   const removeTile = (t: LiveTile) => {
@@ -744,7 +711,7 @@ export default function LiveScan() {
   const clearAll = () => {
     tiles.forEach(t => removeFromSession(t.id));
     if (!tiles.length) clearSession();
-    setTiles([]); setReviewOpen(false); lastHashRef.current = null; lastUpcRef.current = null;
+    setTiles([]); setReviewOpen(false); lastUpcRef.current = null;
   };
 
   const close = () => {
@@ -755,18 +722,21 @@ export default function LiveScan() {
   const shutter = () => {
     if (scanKind === "barcode") return;
     if (tilesRef.current.length >= TRAY_LIMIT) { flashPill(TRAY_FULL_TEXT, 1800, false); return; }
-    if (busyRef.current || sc.phaseRef.current === "rejected") return;
-    pausedUntilRef.current = 0;
-    lastHashRef.current = null; // a deliberate tap always scans
-    if (sc.phaseRef.current === "idle") return;
-    captureNow(quadRef.current ?? guideQuad());
+    const phase = sc.phaseRef.current;
+    if (busyRef.current || phase === "rejected" || phase === "idle") return;
+    noticeUntilRef.current = 0;
+    void captureNow(quadRef.current ?? guideQuad());
   };
 
   const tryAgain = () => {
     setRejection(null);
-    lastHashRef.current = null; firstSeenRef.current = 0;
     sc.setPhase("searching");
-    setPill({ state: "searching", text: PILL.searching, progress: 0 });
+    setPill({ state: "searching", text: PILL.searching });
+  };
+
+  const closeSheet = () => {
+    if (pendingTile?.preview) URL.revokeObjectURL(pendingTile.preview);
+    setPendingTile(null); setOpenId(null); setSheetNotice(null);
   };
 
   const langMeta = LANGUAGES.find(l => l.id === lang) ?? LANGUAGES[0];
@@ -775,46 +745,83 @@ export default function LiveScan() {
   const trayFull = tiles.length >= TRAY_LIMIT;
   const d = sc.debug;
 
+  /* ------------------------------ controls (shared by portrait and landscape) ------------------------------ */
+  const safeTop = "max(env(safe-area-inset-top), 0.75rem)", safeBottom = "max(env(safe-area-inset-bottom), 0.75rem)";
+  const tap = "cam-glass flex min-h-12 items-center justify-center rounded-full";
+  const live = perm === "live";
+  const centre = { left: box.x + box.w / 2, top: box.y + box.h / 2 };
+
+  const modeBtn = (
+    <button type="button" onClick={() => setModeOpen(true)} className={`${tap} gap-1 px-4 text-sm font-medium`}>
+      {MODE_LABEL[mode]} <ChevronDown className="h-4 w-4" />
+    </button>
+  );
+  const closeBtn = <button type="button" aria-label="Close scanner" onClick={close} className={`${tap} w-12`}><X className="h-5 w-5" /></button>;
+  const icons = live && (
+    <>
+      <RoundBtn label="Help" onClick={() => tutorial.setOpen(true)}><HelpCircle className="h-5 w-5" /></RoundBtn>
+      <RoundBtn label={`Language: ${langMeta.label}`} onClick={() => { const n = nextLanguage(lang); setLang(n); lsSet(LS.lang, n); }}>
+        <span className="text-lg leading-none">{langMeta.flag}</span>
+      </RoundBtn>
+      {torchCap && <RoundBtn label="Flash" onClick={toggleTorch}>{torchOn ? <Zap className="h-5 w-5" /> : <ZapOff className="h-5 w-5" />}</RoundBtn>}
+      <RoundBtn label={sound ? "Sound off" : "Sound on"} onClick={() => { setSound(!sound); lsSet(LS.sound, sound ? "0" : "1"); }}>
+        {sound ? <Volume2 className="h-5 w-5" /> : <VolumeX className="h-5 w-5" />}
+      </RoundBtn>
+    </>
+  );
+  const galleryBtn = (
+    <button type="button" aria-label="Scan a photo from your gallery" onClick={() => fileRef.current?.click()} className={`${tap} w-12 shrink-0`}><ImageIcon className="h-5 w-5" /></button>
+  );
+  const hint = live && (
+    <div role="status" aria-live="polite" data-testid="scan-hint"
+      className={`cam-glass line-clamp-2 max-w-full rounded-2xl px-4 py-1 text-center text-sm font-medium leading-5 ${pill.error ? "border-destructive" : ""} ${pill.state === "capturing" ? "cam-ok" : ""}`}>
+      {trayFull ? TRAY_FULL_TEXT : pill.text}
+    </div>
+  );
+  const gameBtn = (
+    <button type="button" onClick={() => setGameOpen(true)} className={`${tap} min-w-0 gap-1 px-4 text-sm font-medium`}>
+      <span className="truncate">{gameMeta.label}</span><ChevronDown className="h-4 w-4 shrink-0" />
+    </button>
+  );
+  const shutterBtn = (
+    <button type="button" aria-label="Capture" onClick={shutter} disabled={!live || scanKind === "barcode" || busy || !!rejection || trayFull}
+      className="flex h-[4.5rem] w-[4.5rem] shrink-0 items-center justify-center rounded-full border-4 border-[hsl(var(--cam-fg))] disabled:opacity-40">
+      <span className={`h-14 w-14 rounded-full ${pill.state === "capturing" ? "cam-ok-bg" : "bg-[hsl(var(--cam-fg))]"}`} />
+    </button>
+  );
+  const kindToggle = (
+    <div className={`cam-glass flex shrink-0 overflow-hidden text-xs font-medium ${land ? "flex-col rounded-3xl" : "rounded-full"}`}>
+      {(["card", "barcode"] as const).map(k => (
+        <button key={k} type="button" aria-pressed={scanKind === k} onClick={() => setScanKind(k)}
+          className={`min-h-12 px-2 ${land ? "w-[4.5rem]" : "min-w-14"} ${scanKind === k ? "bg-[hsl(var(--cam-fg))] text-[hsl(var(--cam-bg))]" : ""}`}>{k === "card" ? "Card" : "Barcode"}</button>
+      ))}
+    </div>
+  );
+  const reviewBtn = (
+    <button type="button" aria-label="Review scans" disabled={!done.length} onClick={() => setReviewOpen(true)}
+      className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full gradient-primary disabled:opacity-40"><ArrowRight className="h-5 w-5" /></button>
+  );
+  const tray = (vertical: boolean) => <ResultsStrip tiles={tiles} vertical={vertical} onOpen={(t) => setOpenId(t.id)} onRemove={removeTile} />;
+
   /* ------------------------------ render ------------------------------ */
   return (
-    <div ref={rootRef} className="cam-surface fixed inset-0 z-40 overflow-hidden select-none touch-manipulation">
+    <div ref={rootRef} data-guide={view.w ? [box.x, box.y, box.w, box.h].map(Math.round).join(",") : undefined} className="cam-surface fixed inset-0 z-40 overflow-hidden select-none touch-manipulation">
       <video ref={videoRef} playsInline muted autoPlay className="absolute inset-0 h-full w-full object-cover" />
       <canvas ref={overlayRef} className="pointer-events-none absolute inset-0 h-full w-full" />
       <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={onGallery} />
 
-      {/* Top bar */}
-      <div className="absolute inset-x-0 top-0 flex items-center justify-between px-4" style={{ paddingTop: "max(env(safe-area-inset-top), 0.75rem)" }}>
-        <button type="button" onClick={() => setModeOpen(true)} className="cam-glass flex items-center gap-1 rounded-full px-3 py-1.5 text-sm font-medium">
-          {MODE_LABEL[mode]} <ChevronDown className="h-4 w-4" />
-        </button>
-        <button type="button" aria-label="Close scanner" onClick={close} className="cam-glass rounded-full p-2"><X className="h-5 w-5" /></button>
-      </div>
-
       {isAdmin && debugOn && (
-        <div data-testid="live-debug" className="absolute left-3 top-14 z-10 rounded-md cam-glass px-2 py-1 font-mono text-[10px] leading-tight" style={{ marginTop: "env(safe-area-inset-top)" }}>
+        <div data-testid="live-debug" className="pointer-events-none absolute left-1/2 top-2 z-10 -translate-x-1/2 rounded-md cam-glass px-2 py-1 font-mono text-[10px] leading-tight" style={{ marginTop: "env(safe-area-inset-top)" }}>
           <div>manual shutter · state {sc.phase}</div>
           <div>fps {d.fps} · det {d.detMs}ms · {cvState === "ready" && !slowRef.current ? "opencv" : cvState === "loading" ? "guides (cv loading)" : "guides"}</div>
           <div>card {d.found ? "yes" : "no"} {d.area}% · sharp {d.sharpness} · motion {d.motion}</div>
-          <div>inflight {busyRef.current ? "yes" : "no"} · dHash {d.hashDist ?? "–"} · cool {d.cooldownMs}ms</div>
-          <div>cv {metrics.cvMs}ms · card→price {metrics.lastMs}ms · video {videoReady ? "ready" : "waiting"}</div>
-        </div>
-      )}
-      {/* Right-side buttons */}
-      {perm === "live" && (
-        <div className="absolute right-3 top-1/4 flex flex-col gap-3">
-          <RoundBtn label="Help" onClick={() => tutorial.setOpen(true)}><HelpCircle className="h-5 w-5" /></RoundBtn>
-          <RoundBtn label={`Language: ${langMeta.label}`} onClick={() => { const n = nextLanguage(lang); setLang(n); lsSet(LS.lang, n); }}>
-            <span className="text-lg leading-none">{langMeta.flag}</span>
-          </RoundBtn>
-          {torchCap && <RoundBtn label="Flash" onClick={toggleTorch}>{torchOn ? <Zap className="h-5 w-5" /> : <ZapOff className="h-5 w-5" />}</RoundBtn>}
-          <RoundBtn label={sound ? "Sound off" : "Sound on"} onClick={() => { setSound(!sound); lsSet(LS.sound, sound ? "0" : "1"); }}>
-            {sound ? <Volume2 className="h-5 w-5" /> : <VolumeX className="h-5 w-5" />}
-          </RoundBtn>
+          <div>inflight {busyRef.current ? "yes" : "no"} · camera {videoRef.current?.videoWidth ?? 0}x{videoRef.current?.videoHeight ?? 0}</div>
+          <div>cv {metrics.cvMs}ms · tap→price {metrics.lastMs}ms · video {videoReady ? "ready" : "waiting"}</div>
         </div>
       )}
 
       {/* Permission / loading states */}
-      {perm !== "live" && (
+      {!live && (
         <div className="absolute inset-0 flex flex-col items-center justify-center px-8 text-center">
           {perm === "checking" || perm === "starting" ? (
             <><Loader2 className="h-8 w-8 animate-spin" /><p className="mt-3 text-sm cam-muted">Starting camera…</p></>
@@ -823,80 +830,77 @@ export default function LiveScan() {
               <div className="mb-5 flex h-20 w-20 items-center justify-center rounded-full gradient-primary"><Camera className="h-9 w-9" /></div>
               <h1 className="font-display text-2xl font-bold">Scan cards with your camera</h1>
               <p className="mt-2 text-sm cam-muted">MyCollectAI uses your camera to scan cards.</p>
-              <Button className="mt-6 w-full max-w-xs gradient-primary" size="lg" onClick={startCamera}>Allow camera</Button>
+              <Button className="mt-6 h-14 w-full max-w-xs gradient-primary text-base" onClick={startCamera}>Allow camera</Button>
             </>
           ) : (
             <>
               <h1 className="font-display text-xl font-bold">{perm === "denied" ? "Camera access is off" : "No camera found"}</h1>
               {perm === "denied" && (
                 <div className="mt-4 grid w-full max-w-sm grid-cols-2 gap-3 text-left text-xs">
-                  <div className="cam-glass rounded-xl p-3"><p className="mb-1 font-semibold">iPhone</p><ol className="list-decimal space-y-0.5 pl-4 cam-muted"><li>Open Settings</li><li>Safari (or MyCollectAI)</li><li>Camera → Allow</li><li>Come back and reload</li></ol></div>
+                  <div className="cam-glass rounded-xl p-3"><p className="mb-1 font-semibold">iPhone and iPad</p><ol className="list-decimal space-y-0.5 pl-4 cam-muted"><li>Open Settings</li><li>Safari (or MyCollectAI)</li><li>Camera → Allow</li><li>Come back and reload</li></ol></div>
                   <div className="cam-glass rounded-xl p-3"><p className="mb-1 font-semibold">Android</p><ol className="list-decimal space-y-0.5 pl-4 cam-muted"><li>Tap the lock by the address</li><li>Permissions</li><li>Camera → Allow</li><li>Reload the page</li></ol></div>
                 </div>
               )}
-              <Button className="mt-6 w-full max-w-xs gradient-primary" onClick={() => fileRef.current?.click()}><ImageIcon className="mr-2 h-4 w-4" />Choose a photo instead</Button>
-              {perm === "denied" && <Button variant="ghost" className="mt-2" onClick={startCamera}>Try again</Button>}
+              <Button className="mt-6 h-14 w-full max-w-xs gradient-primary text-base" onClick={() => fileRef.current?.click()}><ImageIcon className="mr-2 h-5 w-5" />Choose a photo instead</Button>
+              {perm === "denied" && <Button variant="ghost" className="mt-2 h-12 px-6" onClick={startCamera}>Try again</Button>}
             </>
           )}
         </div>
       )}
 
-      {perm === "live" && cvState === "loading" && scanKind === "card" && (
-        <div className="absolute left-1/2 top-20 -translate-x-1/2 cam-glass rounded-full px-3 py-1 text-xs" style={{ marginTop: "env(safe-area-inset-top)" }}>
+      {/* Messages inside the frame */}
+      {live && cvState === "loading" && scanKind === "card" && !busy && !rejection && (
+        <div role="status" className="pointer-events-none absolute z-10 -translate-x-1/2 whitespace-nowrap rounded-full cam-glass px-3 py-1 text-xs" style={{ left: centre.left, top: box.y + 12 }}>
           <Loader2 className="mr-1 inline h-3 w-3 animate-spin" />Starting camera…
         </div>
       )}
-
-      {perm === "live" && busy && scanKind === "card" && (
-        <div role="status" className="pointer-events-none absolute left-1/2 top-1/2 z-20 flex -translate-x-1/2 -translate-y-1/2 items-center gap-2 whitespace-nowrap rounded-full cam-glass px-4 py-2 text-sm font-medium">
+      {live && busy && scanKind === "card" && (
+        <div role="status" className="pointer-events-none absolute z-20 flex -translate-x-1/2 -translate-y-1/2 items-center gap-2 whitespace-nowrap rounded-full cam-glass px-4 py-2 text-sm font-medium" style={centre}>
           <Loader2 className="h-4 w-4 animate-spin" />Reading your card...
         </div>
       )}
-
-      {perm === "live" && rejection && (
-        <div role="alertdialog" aria-label="Scan not accepted" className="absolute left-1/2 top-1/2 z-20 flex w-[min(28rem,80vw)] -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-5 rounded-3xl cam-glass px-6 py-7 text-center">
+      {live && rejection && (
+        <div role="alertdialog" aria-label="Scan not accepted" className="absolute z-20 flex w-[min(28rem,80vw)] -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-5 rounded-3xl cam-glass px-6 py-7 text-center" style={centre}>
           <p className="font-display text-2xl font-bold leading-snug sm:text-3xl">{rejection}</p>
-          <Button size="lg" className="gradient-primary px-8 text-primary-foreground" onClick={tryAgain}>Try again</Button>
+          <Button className="h-14 gradient-primary px-10 text-lg text-primary-foreground" onClick={tryAgain}>Try again</Button>
         </div>
       )}
 
-      {/* Bottom area */}
-      <div className="absolute inset-x-0 bottom-0 px-3" style={{ paddingBottom: "max(env(safe-area-inset-bottom), 0.75rem)" }}>
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <button type="button" aria-label="Scan a photo from your gallery" onClick={() => fileRef.current?.click()} className="cam-glass rounded-full p-2.5"><ImageIcon className="h-5 w-5" /></button>
-          {perm === "live" && (
-            <div role="status" aria-live="polite" className={`relative overflow-hidden rounded-full px-4 py-1.5 text-sm font-medium cam-glass ${pill.state === "capturing" ? "cam-ok" : ""}`}>
-              <span className="relative">{trayFull ? TRAY_FULL_TEXT : pill.text}</span>
-            </div>
-          )}
-          <span className="w-10" />
-        </div>
-
-        <ResultsStrip tiles={tiles} onOpen={(t) => setOpenId(t.id)} onRemove={removeTile} />
-
-        <div className="mt-3 flex items-center justify-between">
-          <button type="button" onClick={() => setGameOpen(true)} className="cam-glass flex w-24 items-center justify-center gap-1 truncate rounded-full px-3 py-2 text-xs font-medium">
-            {gameMeta.label}<ChevronDown className="h-3.5 w-3.5 shrink-0" />
-          </button>
-          <button type="button" aria-label="Capture" onClick={shutter} disabled={perm !== "live" || scanKind === "barcode" || busy || !!rejection || trayFull}
-            className="flex h-[4.5rem] w-[4.5rem] items-center justify-center rounded-full border-4 border-[hsl(var(--cam-fg))] disabled:opacity-40">
-            <span className={`h-14 w-14 rounded-full ${pill.state === "capturing" ? "cam-ok-bg" : "bg-[hsl(var(--cam-fg))]"}`} />
-          </button>
-          <div className="flex items-center gap-2">
-            <div className="cam-glass flex rounded-full p-0.5 text-[11px] font-medium">
-              {(["card", "barcode"] as const).map(k => (
-                <button key={k} type="button" onClick={() => setScanKind(k)}
-                  className={`rounded-full px-2.5 py-1.5 ${scanKind === k ? "bg-[hsl(var(--cam-fg))] text-[hsl(var(--cam-bg))]" : ""}`}>{k === "card" ? "Card" : "Barcode"}</button>
-              ))}
-            </div>
-            <button type="button" aria-label="Review scans" disabled={!done.length} onClick={() => setReviewOpen(true)}
-              className="rounded-full gradient-primary p-2.5 disabled:opacity-40"><ArrowRight className="h-5 w-5" /></button>
+      {land ? (
+        <>
+          {/* Left column: mode, tray, gallery and game */}
+          <div data-testid="left-rail" className="absolute bottom-0 top-0 flex w-[13.5rem] flex-col gap-2" style={{ left: "max(env(safe-area-inset-left), 0.75rem)", paddingTop: safeTop, paddingBottom: safeBottom }}>
+            <div className="self-start">{modeBtn}</div>
+            <div className="min-h-0 flex-1">{tray(true)}</div>
+            <div className="flex items-center gap-2">{galleryBtn}<div className="min-w-0 flex-1 [&>button]:w-full">{gameBtn}</div></div>
           </div>
-        </div>
-      </div>
+          {/* Right column: shutter side, then close and icons */}
+          <div data-testid="right-rail" className="absolute bottom-0 top-0 flex gap-2" style={{ right: "max(env(safe-area-inset-right), 0.75rem)", paddingTop: safeTop, paddingBottom: safeBottom }}>
+            <div className="flex flex-col items-center justify-between">{kindToggle}{shutterBtn}{reviewBtn}</div>
+            <div className="flex flex-col items-center gap-2">{closeBtn}{icons}</div>
+          </div>
+          {/* Hint line right under the frame */}
+          <div className="pointer-events-none absolute -translate-x-1/2" style={{ left: centre.left, top: box.y + box.h + 8, width: "max-content", maxWidth: Math.max(box.w + 120, 260) }}>{hint}</div>
+        </>
+      ) : (
+        <>
+          <div className="absolute inset-x-0 top-0 flex items-center justify-between px-3" style={{ paddingTop: safeTop }}>{modeBtn}{closeBtn}</div>
+          {live && <div className="absolute right-3 top-1/4 flex flex-col gap-2">{icons}</div>}
+          <div ref={bottomRef} className="absolute inset-x-0 bottom-0 px-3" style={{ paddingBottom: safeBottom }}>
+            {/* Hint line right under the frame; fixed height so the frame never jumps when the text changes. */}
+            <div className="mb-2 flex h-12 items-center justify-center">{hint}</div>
+            <div className="mb-2 flex items-center justify-between gap-2">{galleryBtn}{kindToggle}</div>
+            {tray(false)}
+            <div className="mt-3 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+              <div className="min-w-0 justify-self-start">{gameBtn}</div>
+              {shutterBtn}
+              <div className="justify-self-end">{reviewBtn}</div>
+            </div>
+          </div>
+        </>
+      )}
 
-      <CardSheet tile={openTile} mode={mode} onClose={() => { if (pendingTile?.preview) URL.revokeObjectURL(pendingTile.preview); setPendingTile(null); setOpenId(null); }} onSelect={selectMatch} onSave={sheetSave} onFull={sheetFull}
-        busy={sheetBusy} cost={isPro ? "Free with Pro" : "1 credit"} />
+      <CardSheet tile={openTile} mode={mode} onClose={closeSheet} onSelect={selectMatch} onSave={sheetSave} busy={sheetBusy} notice={sheetNotice} />
       <ReviewSheet open={reviewOpen} onOpenChange={setReviewOpen} tiles={done} onAdd={openCollect} onClear={clearAll} />
       <ScanTutorial mode="price" open={tutorial.open} onClose={() => tutorial.setOpen(false)} hidden={tutorial.hidden} onHidden={tutorial.setHidden}
         onMoreTips={() => { tutorial.setOpen(false); setHelpOpen(true); }} />
@@ -909,7 +913,7 @@ export default function LiveScan() {
             <div className="grid grid-cols-3 gap-2">
               {GAMES.map(g => (
                 <button key={g.id} type="button" onClick={() => { setGame(g.id); lsSet(LS.game, g.id); setGameOpen(false); }}
-                  className={`flex items-center justify-center gap-1 rounded-xl border px-2 py-3 text-sm ${g.id === game ? "border-primary bg-primary/10 font-semibold" : "border-border"}`}>
+                  className={`flex min-h-12 items-center justify-center gap-1 rounded-xl border px-2 py-3 text-sm ${g.id === game ? "border-primary bg-primary/10 font-semibold" : "border-border"}`}>
                   {g.id === game && <Check className="h-3.5 w-3.5 text-primary" />}{g.label}
                 </button>
               ))}
@@ -924,7 +928,7 @@ export default function LiveScan() {
             <DrawerTitle className="py-3 font-display text-lg">What happens when you save?</DrawerTitle>
             {(["price", "insight"] as ScanMode[]).map(m => (
               <button key={m} type="button" onClick={() => { setMode(m); lsSet(LS.mode, m); setModeOpen(false); }}
-                className={`mb-2 flex w-full items-center justify-between rounded-xl border px-4 py-3 text-left ${m === mode ? "border-primary bg-primary/10" : "border-border"}`}>
+                className={`mb-2 flex min-h-14 w-full items-center justify-between rounded-xl border px-4 py-3 text-left ${m === mode ? "border-primary bg-primary/10" : "border-border"}`}>
                 <span>
                   <span className="block font-semibold">{MODE_LABEL[m]}</span>
                   <span className="text-xs text-muted-foreground">{m === "price" ? "See the price, save if you want" : "At a show or shop – save without owning"}</span>
@@ -933,9 +937,9 @@ export default function LiveScan() {
               </button>
             ))}
             <button type="button" onClick={() => { setModeOpen(false); stopCamera(); navigate("/scan/collect"); }}
-              className="flex w-full items-center justify-between rounded-xl border border-border px-4 py-3 text-left">
+              className="flex min-h-14 w-full items-center justify-between rounded-xl border border-border px-4 py-3 text-left">
               <span>
-                <span className="block font-semibold">{MODE_LABEL.collection}</span>
+                <span className="block font-semibold">Add to collection</span>
                 <span className="text-xs text-muted-foreground">Front and back photos, step by step</span>
               </span>
               <ArrowRight className="h-4 w-4 text-muted-foreground" />
@@ -948,5 +952,5 @@ export default function LiveScan() {
 }
 
 function RoundBtn({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
-  return <button type="button" aria-label={label} title={label} onClick={onClick} className="cam-glass flex h-11 w-11 items-center justify-center rounded-full">{children}</button>;
+  return <button type="button" aria-label={label} title={label} onClick={onClick} className="cam-glass flex h-12 w-12 shrink-0 items-center justify-center rounded-full">{children}</button>;
 }

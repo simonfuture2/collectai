@@ -124,7 +124,7 @@ function Slides({ mode, onClose, hidden, onHidden, onMoreTips }: Omit<Props, "op
     <div className="flex max-h-full w-full max-w-xl flex-col overflow-y-auto rounded-3xl bg-background text-foreground shadow-2xl landscape:max-w-4xl">
       <div className="flex shrink-0 items-center justify-between gap-3 px-5 pt-4">
         <Dialog.Title className="font-display text-base font-semibold text-muted-foreground">{title}</Dialog.Title>
-        <button type="button" onClick={onClose} className="min-h-11 rounded-full px-4 text-base font-semibold text-muted-foreground hover:bg-muted">{SKIP_LABEL}</button>
+        <button type="button" onClick={onClose} className="min-h-12 rounded-full px-4 text-base font-semibold text-muted-foreground hover:bg-muted">{SKIP_LABEL}</button>
       </div>
 
       <div ref={emblaRef} className="shrink-0 overflow-hidden">
@@ -147,11 +147,11 @@ function Slides({ mode, onClose, hidden, onHidden, onMoreTips }: Omit<Props, "op
 
       <div className="flex shrink-0 flex-col gap-3 px-5 pb-5 pt-2 landscape:flex-row landscape:items-center">
         <div className="flex flex-1 items-center justify-between gap-3">
-          <label className="flex min-h-11 items-center gap-3 text-base font-medium">
+          <label className="flex min-h-12 items-center gap-3 text-base font-medium">
             <Switch checked={hidden} onCheckedChange={onHidden} aria-label={HIDE_LABEL} />
             <span>{HIDE_LABEL}</span>
           </label>
-          <button type="button" onClick={onMoreTips} className="min-h-11 text-base font-semibold text-primary underline underline-offset-4">More tips</button>
+          <button type="button" onClick={onMoreTips} className="min-h-12 px-2 text-base font-semibold text-primary underline underline-offset-4">More tips</button>
         </div>
         <div className="flex gap-3 landscape:w-80">
           {back && (

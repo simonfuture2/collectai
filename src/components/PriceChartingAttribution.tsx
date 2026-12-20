@@ -22,9 +22,11 @@ interface Props {
   className?: string;
   /** Hide the "View on PriceCharting" link (e.g. on totals). */
   hideLink?: boolean;
+  /** Extra classes for the link, e.g. a taller tap area on touch screens. */
+  linkClassName?: string;
 }
 
-export default function PriceChartingAttribution({ productId, url, syncedAt, className, hideLink }: Props) {
+export default function PriceChartingAttribution({ productId, url, syncedAt, className, hideLink, linkClassName }: Props) {
   const href = hideLink ? null : priceChartingUrl(productId, url);
   return (
     <div className={cn("flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground", className)}>
@@ -33,7 +35,7 @@ export default function PriceChartingAttribution({ productId, url, syncedAt, cla
         Prices from PriceCharting{syncedAt ? ` · ${new Date(syncedAt).toLocaleDateString()}` : ""}
       </span>
       {href && (
-        <a href={href} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
+        <a href={href} target="_blank" rel="noopener noreferrer" className={cn("inline-flex items-center gap-1 text-primary hover:underline", linkClassName)}>
           View on PriceCharting <ExternalLink className="w-3 h-3" />
         </a>
       )}

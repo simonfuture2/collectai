@@ -25,7 +25,7 @@ export default function HelpSheet({ open, onOpenChange, effects, onEffects }: { 
               </div>
             ))}
           </div>
-          {onEffects && <label className="mt-4 flex items-center justify-between rounded-2xl bg-muted p-3">
+          {onEffects && <label className="mt-4 flex min-h-14 items-center justify-between gap-3 rounded-2xl bg-muted p-3">
             <span>
               <span className="block text-sm font-semibold">Scan effects</span>
               <span className="text-xs text-muted-foreground">Laser beam and glowing edges. Turn off to save battery.</span>

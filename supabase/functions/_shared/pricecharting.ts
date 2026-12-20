@@ -615,62 +615,17 @@ export type CatalogCandidate = {
   ladder: PriceLadder;
 };
 
-function normNum(n: string | null | undefined): string {
-  return String(n ?? "").split("/")[0].replace(/^#/, "").replace(/^0+(?=\w)/, "").trim().toLowerCase();
-}
-
+/** Stored-list candidates for a printed reading: game first, then number or full name. No name-word scoring. */
 export async function searchCatalogCandidates(
-  identification: CardId & { japanese?: boolean; set_code?: string | null; strictReading?: PrintedCard },
+  identification: { card_name?: string; strictReading?: PrintedCard },
   limit = 8,
   supabaseClient?: SupabaseClient,
 ): Promise<CatalogCandidate[]> {
-  if (identification.strictReading) return searchPrintedCandidates(identification.strictReading, limit, supabaseClient);
-  const name = (identification?.card_name ?? "").trim();
-  if (!name) return [];
-  const sb = supabaseClient ?? getSupabase();
-  if (!sb) return [];
-  const esc = (v: string) => v.replace(/[\\%_]/g, (c) => "\\" + c);
-  const num = normNum(identification.card_number);
-  const nameTokens = [...tokensOf(name)];
-  const pattern = "%" + (nameTokens.length ? nameTokens.map(esc).join("%") : esc(name)) + "%";
-
-  const queries = [sb.from("pricecharting_catalog").select("*").ilike("product_name", pattern).limit(60)];
-  if (num) {
-    const first = nameTokens[0] ?? esc(name);
-    queries.push(sb.from("pricecharting_catalog").select("*").ilike("product_name", `%${first}%#${esc(num)}%`).limit(30));
-    // Full name + number: keeps the exact card from being crowded out of the first-token query by common names.
-    if (nameTokens.length > 1) queries.push(sb.from("pricecharting_catalog").select("*").ilike("product_name", `${pattern}#${esc(num)}`).limit(30));
-  }
-  const results = await Promise.all(queries);
-  const rows = new Map<number, Record<string, any>>();
-  for (const r of results) for (const row of r.data ?? []) rows.set(Number(row.id), row);
-
-  const set = identification.card_set ?? "";
-  const scored: CatalogCandidate[] = [];
-  for (const row of rows.values()) {
-    const pTok = tokensOf(row.product_name);
-    let score = 0;
-    for (const t of nameTokens) score += pTok.has(t) ? 10 : -5;
-    const m = String(row.product_name).match(/#\s*([\w-]+)/);
-    if (num) {
-      if (m && normNum(m[1]) === num) score += 30;
-      else if (m) score -= 20;
-    }
-    if (set) score += scoreSetName(row.console_name ?? "", set, identification.set_code ?? null, !!identification.japanese);
-    if (identification.category && row.category === identification.category) score += 8;
-    scored.push({
-      product_id: Number(row.id),
-      product_name: row.product_name,
-      console_name: row.console_name ?? null,
-      category: row.category,
-      score,
-      ladder: normalizeLadder(row),
-    });
-  }
-  return scored.sort((a, b) => b.score - a.score).slice(0, limit);
+  if (!identification.strictReading) return [];
+  return searchPrintedCandidates(identification.strictReading, limit, supabaseClient);
 }
 
-/** Opt-in strict search: filter game before pagination; never score partial name words. */
+/** Strict search: filter game before pagination; never score partial name words. */
 async function searchPrintedCandidates(reading: PrintedCard, limit: number, client?: SupabaseClient): Promise<CatalogCandidate[]> {
   const sb = client ?? getSupabase();
   const game = normalizeGame(reading.game), category = GAME_CATEGORIES[game];

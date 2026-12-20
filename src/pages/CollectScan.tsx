@@ -10,6 +10,7 @@ import {
 } from "@/lib/collectFlow";
 import { createDraft, discardDraft, saveDraftPhoto, type CollectDraft } from "@/lib/collectPhotos";
 import type { CollectOption, CollectResult } from "@/lib/collectVerify";
+import { CAMERA_CONSTRAINTS, enableContinuousFocus, takeStill } from "@/lib/cameraStill";
 import HelpSheet from "@/components/live/HelpSheet";
 import ScanTutorial from "@/components/live/ScanTutorial";
 import { useScanTutorial } from "@/hooks/use-scan-tutorial";
@@ -55,6 +56,7 @@ export default function CollectScan() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const checkingRef = useRef<string | null>(null);
+  const takingRef = useRef(false);
 
   const [userId, setUserId] = useState<string | null>(null);
   const [step, setStep] = useState<CollectStep>("ready");
@@ -128,14 +130,13 @@ export default function CollectScan() {
     if (!navigator.mediaDevices?.getUserMedia) { setCam("blocked"); return; }
     setCam("starting");
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "environment", width: { ideal: 3840 }, height: { ideal: 2160 } }, audio: false,
-      });
+      const stream = await navigator.mediaDevices.getUserMedia(CAMERA_CONSTRAINTS);
       streamRef.current = stream;
       const v = videoRef.current;
       if (v) { v.muted = true; v.setAttribute("playsinline", ""); v.srcObject = stream; await v.play().catch(() => {}); }
       const caps = (stream.getVideoTracks()[0]?.getCapabilities?.() ?? {}) as Record<string, unknown>;
       setTorchCap(!!caps.torch);
+      void enableContinuousFocus(stream.getVideoTracks()[0]);
       setCam("live");
     } catch (e) {
       console.warn("[collect] camera unavailable", (e as Error)?.name);
@@ -158,13 +159,18 @@ export default function CollectScan() {
   };
 
   const takePhoto = async (side: Side) => {
+    if (takingRef.current) return; // one still per tap
+    takingRef.current = true;
+    try { await shoot(side); } finally { takingRef.current = false; }
+  };
+
+  const shoot = async (side: Side) => {
     let blob: Blob | null = null;
     const v = videoRef.current;
     if (cam === "live" && v && v.videoWidth > 0) {
-      const canvas = document.createElement("canvas");
-      canvas.width = v.videoWidth; canvas.height = v.videoHeight;
-      canvas.getContext("2d")!.drawImage(v, 0, 0);
-      blob = await new Promise(res => canvas.toBlob(res, "image/jpeg", 0.95));
+      // One full-size still per tap: the camera's photo mode where there is one, else the full live picture.
+      const canvas = await takeStill(streamRef.current?.getVideoTracks()[0], v);
+      if (canvas) blob = await new Promise(res => canvas.toBlob(res, "image/jpeg", 0.95));
     } else {
       blob = await pickBackPhoto(); // the phone's own camera, when the in-page camera is blocked
     }

@@ -6,7 +6,7 @@ export type SessionCheck = {
   candidateCount?: number; productId?: number | null; savedCardId?: string | null;
   // Complete live-scanner state. Object URLs are deliberately excluded and rebuilt from imagePath.
   candidates?: PriceCandidate[]; selectedId?: number | null; matchLevel?: "EXACT" | "PARTIAL" | "NONE";
-  needsConfirmation?: boolean; backPath?: string | null;
+  needsConfirmation?: boolean;
   printed?: { name?: string; collector_number?: string; set_total?: string; set?: string; variant?: string };
 };
 

@@ -52,12 +52,11 @@ test("the complete chosen option, finish and printed details survive restoration
     { productId: 11, name: "Charizard [Holo] #4", set: "Base", number: "4", ladder: { ungraded: 20 }, url: "https://www.pricecharting.com/game/11" },
   ];
   addToSession({ ...item(1, 12.5), candidates, selectedId: 10, productId: 10, parallel: "Reverse Holo", matchLevel: "PARTIAL", needsConfirmation: false,
-    printed: { name: "Charizard", collector_number: "4", set_total: "102", variant: "Reverse Holo" }, backPath: "u/back.jpg" }, s);
+    printed: { name: "Charizard", collector_number: "4", set_total: "102", variant: "Reverse Holo" } }, s);
   const [r] = readSession(s);
   assert.equal(r.selectedId, 10);
   assert.equal(r.candidates?.[0].name, "Charizard [Reverse Holo] #4");
   assert.equal(r.candidates?.[0].ladder.psa10, 100);
   assert.equal(r.printed?.set_total, "102");
-  assert.equal(r.backPath, "u/back.jpg");
   assert.equal(r.needsConfirmation, false);
 });
