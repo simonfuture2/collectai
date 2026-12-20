@@ -28,3 +28,9 @@ test("grading is refused without a back photo", () => {
   assert.equal(hasBothSides({ image_url: "f.jpg", back_image_url: null }), false);
   assert.equal(hasBothSides({ image_url: "f.jpg", back_image_url: "b.jpg" }), true);
 });
+
+import { analysisImages } from "./rules.ts";
+test("full analysis is sent the front and the back, front first", () => {
+  assert.deepEqual(analysisImages("f", "b"), [{ label: "Front", url: "f" }, { label: "Back", url: "b" }]);
+  assert.throws(() => analysisImages("f", ""));
+});

@@ -1209,6 +1209,57 @@ export type Database = {
           },
         ]
       }
+      collection_drafts: {
+        Row: {
+          back_path: string | null
+          card_id: string | null
+          created_at: string
+          extracted: NonNullable<Json>
+          finish: string | null
+          front_path: string | null
+          id: string
+          pricecharting_id: number | null
+          status: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          back_path?: string | null
+          card_id?: string | null
+          created_at?: string
+          extracted?: NonNullable<Json>
+          finish?: string | null
+          front_path?: string | null
+          id?: string
+          pricecharting_id?: number | null
+          status?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          back_path?: string | null
+          card_id?: string | null
+          created_at?: string
+          extracted?: NonNullable<Json>
+          finish?: string | null
+          front_path?: string | null
+          id?: string
+          pricecharting_id?: number | null
+          status?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "collection_drafts_card_id_fkey"
+            columns: ["card_id"]
+            isOneToOne: false
+            referencedRelation: "cards"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       credit_transactions: {
         Row: {
           amount: number

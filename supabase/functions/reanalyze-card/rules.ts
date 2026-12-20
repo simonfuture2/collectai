@@ -27,3 +27,9 @@ export const isProAccess = (c: { plan?: string | null; beta_access_until?: strin
 /** Grading / full analysis only runs on the original front and back photos. */
 export const hasBothSides = (c: { image_url?: string | null; back_image_url?: string | null }) =>
   !!c.image_url && !!c.back_image_url;
+
+/** Full analysis always receives the front first, then the back, so the grade looks at both sides. */
+export function analysisImages(frontUrl: string, backUrl: string): { label: "Front" | "Back"; url: string }[] {
+  if (!frontUrl || !backUrl) throw new Error("Full analysis needs the front and the back photo");
+  return [{ label: "Front", url: frontUrl }, { label: "Back", url: backUrl }];
+}

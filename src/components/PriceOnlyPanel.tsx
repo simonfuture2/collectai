@@ -69,7 +69,7 @@ export default function PriceOnlyPanel({ card, onUpgraded }: Props) {
       <PriceChartingAttribution productId={card.pricecharting_id} syncedAt={card.pc_synced_at} />
       <Button className="w-full gradient-primary text-primary-foreground" onClick={upgrade} disabled={busy}>
         {busy ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Sparkles className="w-4 h-4 mr-2" />}
-        Get full analysis · {isPro ? "Free with Pro" : "1 credit"}
+        Run full analysis · {isPro ? "Free with Pro" : "1 credit"}
       </Button>
     </section>
   );

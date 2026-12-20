@@ -1,5 +1,10 @@
 # Roadmap
 
+## Guided Add to Collection (/scan/collect)
+- [x] Draft record, photo saving, photo checks and add-card services
+- [x] Guided screen, live-scanner hand-over, old back step removed
+- [x] Tests, browser checks (phone, iPad portrait/landscape) and a live real-photo check
+
 ## Price Check tray and review
 - [x] Confirmed-only five-card tray, dedupe, complete session restore
 - [x] Empty-selection review, clear confirmation and Prompt 5 placeholders

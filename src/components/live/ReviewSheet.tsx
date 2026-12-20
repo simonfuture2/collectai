@@ -62,8 +62,7 @@ export default function ReviewSheet({ open, onOpenChange, tiles, onAdd, onClear 
           </ul>
 
           <div className="mt-4 space-y-2">
-            <Button className="w-full gradient-primary" disabled={!ids.length || !onAdd} onClick={() => onAdd?.(ids)}
-              title={!onAdd ? "Available with the new Add to Collection screen" : undefined}>
+            <Button className="w-full gradient-primary" disabled={!ids.length || !onAdd} onClick={() => onAdd?.(ids)}>
               {ids.length ? `Add ${ids.length} card${ids.length === 1 ? "" : "s"}` : "Pick the cards to add"}
             </Button>
             <div className="flex gap-2">

@@ -4,25 +4,17 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { z } from "npm:zod@3";
 import { geminiVisionJson, lastGeminiFailure } from "../_shared/gemini.ts";
-import {
-  fetchProductById,
-  normalizeLadder,
-  scoreSetName,
-  searchCatalogCandidates,
-  searchProducts,
-  type PriceLadder,
-} from "../_shared/pricecharting.ts";
+import { normalizeLadder, searchCatalogCandidates } from "../_shared/pricecharting.ts";
 import { buildChaseFromCatalog } from "../_shared/sealed.ts";
-import { classifyScan, rejectionText, scanSchema, SCAN_PROMPT } from "../_shared/scanRejection.ts";
+import { classifyScan, rejectionText, scanSchema, SCAN_MODEL, SCAN_PROMPT } from "../_shared/scanRejection.ts";
 import { normLanguage, slabRung, type Slab } from "./ranking.ts";
-import { belongsToGame, GAME_CATEGORIES, matchLevel, normalizeGame, normalizeNumber, productNumber, finishOf, samePrinting, matchingOptions, MATCH_NONE_TEXT, type PrintedCard } from "../_shared/cardMatching.ts";
+import { lookupPrintedCard, MAX_CANDIDATES, type LookupCandidate } from "../_shared/cardLookup.ts";
+import { matchLevel, productNumber, samePrinting, MATCH_NONE_TEXT, type PrintedCard } from "../_shared/cardMatching.ts";
 
 const HOURLY_LIMIT = 100;
 const DAILY_LIMIT = 400;
 export const hourlyLimitMessage = () => `You've reached ${HOURLY_LIMIT} price checks this hour. Try again in a few minutes.`;
 export const dailyLimitMessage = () => `You've reached today's limit of ${DAILY_LIMIT} price checks. Try again tomorrow.`;
-const MAX_CANDIDATES = 8;
-const SPORTS = new Set(["baseball-cards", "basketball-cards", "football-cards", "hockey-cards", "soccer-cards"]);
 
 const Body = z.object({
   imagePath: z.string().min(3).max(500),
@@ -34,11 +26,7 @@ const Body = z.object({
 
 type Reading = PrintedCard & { slab?: Slab };
 
-type Candidate = {
-  productId: number; name: string; set: string | null; number: string | null;
-  ladder: PriceLadder; url: string; score: number; from: "catalog" | "api";
-  parallel?: string | null; rank?: number; japanese?: boolean; matchLevel?: "EXACT" | "PARTIAL";
-};
+type Candidate = LookupCandidate;
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
@@ -99,7 +87,7 @@ Deno.serve(async (req) => {
 
   // 2. What is in the photo? (Gemini Flash only; same prompt, schema and temperature 0 on both routes)
   t = performance.now();
-  const ai = await geminiVisionJson(signed.data.signedUrl, SCAN_PROMPT, "gemini-3.5-flash", 2048, {
+  const ai = await geminiVisionJson(signed.data.signedUrl, SCAN_PROMPT, SCAN_MODEL, 2048, {
     temperature: 0,
     schema: { google: scanSchema("google"), jsonSchema: scanSchema("json_schema") },
   });
@@ -127,62 +115,13 @@ Deno.serve(async (req) => {
   // Alternates come only from the catalog, never from the model.
   const readings: Reading[] = [verdict.card as Reading];
   const best = readings[0];
-  const category = GAME_CATEGORIES[normalizeGame(best.game)];
   // The chosen game is a hint, never authority to override the photo's game.
   void catInput;
   void langHint;
-
-  t = performance.now();
-  const byId = new Map<number, Candidate>();
-  const stored = category ? await searchCatalogCandidates({ card_name: best.name ?? "", strictReading: best }, MAX_CANDIDATES * 4, admin).catch(() => []) : [];
-  for (const c of stored) byId.set(c.product_id, {
-    productId: c.product_id, name: c.product_name, set: c.console_name, number: numberOf(c.product_name),
-    ladder: c.ladder, url: `https://www.pricecharting.com/game/${c.product_id}`, score: c.score, from: "catalog",
-  });
-  mark("catalog_ms", t);
-
-  let source: "catalog" | "api" | "catalog+api" = "catalog";
-  let liveCalls = 0;
-  if (category && !matchingOptions([...byId.values()].sort((a,b) => b.score-a.score), best).selected) {
-    t = performance.now();
-    const q = [normalizeGame(best.game), best.name, best.collector_number ? `#${normalizeNumber(best.collector_number)}` : ""].filter(Boolean).join(" ");
-    liveCalls++;
-    const sports = SPORTS.has(category);
-    const live = await searchProducts(sports, q).catch(() => []);
-    // /api/products only accepts free-text q in the shared client. Filter its console before fetching prices.
-    const eligible = live.filter(p => {
-      const c = { name: String(p["product-name"] ?? ""), set: String(p["console-name"] ?? ""), number: numberOf(String(p["product-name"] ?? "")) };
-      return belongsToGame(c.set, best.game) && matchLevel(c, best) !== "NONE";
-    }).slice(0, MAX_CANDIDATES * 2);
-    for (const p of eligible) {
-      const id = Number(p.id);
-      if (!Number.isFinite(id) || byId.has(id)) continue;
-      let product = p;
-      if (!Object.keys(normalizeLadder(p)).length) { liveCalls++; product = await fetchProductById(id, sports) ?? p; }
-      const name = String(product["product-name"] ?? p["product-name"] ?? "");
-      const c = { name, set: String(product["console-name"] ?? p["console-name"] ?? ""), number: numberOf(name) };
-      if (matchLevel(c, best) === "NONE") continue;
-      byId.set(id, { productId: id, ...c, ladder: normalizeLadder(product),
-        url: `${sports ? "https://www.sportscardspro.com" : "https://www.pricecharting.com"}/game/${id}`,
-        score: scoreSetName(c.set, best.set ?? "", best.set_code ?? null, best.language === "japanese"), from: "api" });
-    }
-    if ([...byId.values()].some(c => c.from === "api")) source = stored.length ? "catalog+api" : "api";
-    mark("live_ms", t);
-  }
-
-  t = performance.now();
-  const top = [...byId.values()].filter(c => matchLevel(c, best) !== "NONE")
-    .sort((a,b) => b.score - a.score || a.productId - b.productId);
-  const { options, selected: picked, level } = matchingOptions(top, best);
-  const candidates = options.slice(0, MAX_CANDIDATES).map((c,i) => ({ ...c, rank: i+1,
-    parallel: finishOf(c.name), matchLevel: matchLevel(c,best) as "EXACT" | "PARTIAL",
-    japanese: /japanese/i.test(`${c.name} ${c.set ?? ""}`) }));
-  const selected = picked ? candidates.find(c => c.productId === picked.productId) ?? null : null;
-  const needsConfirmation = candidates.length > 0 && !selected;
+  const { category, candidates, selected, level, needsConfirmation, source, liveCalls } = await lookupPrintedCard(best, admin, mark);
   const language = normLanguage(best.language);
   const slab = best.slab && typeof best.slab === "object" ? best.slab : null;
   const rung = slabRung(slab);
-  mark("rank_ms", t);
 
   // 5. Save
   t = performance.now();

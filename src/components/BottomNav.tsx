@@ -24,6 +24,7 @@ const APP_ROUTE_PREFIXES = [
 const HIDDEN_PREFIXES = [
   "/card/share",
   "/scan/live",
+  "/scan/collect",
 ];
 
 function shouldShow(pathname: string) {

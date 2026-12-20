@@ -1,6 +1,9 @@
 // Price Check gate: what the photo shows is decided BEFORE any card lookup.
 // Pure rules (no Deno/browser APIs) so the edge function, the app and the tests share them.
 
+/** One model for every card-photo read, so Price Check and Add to Collection read cards identically. */
+export const SCAN_MODEL = "gemini-3.5-flash";
+
 export const IMAGE_TYPES = ["card_front", "card_back", "slab_front", "not_a_card", "multiple_cards"] as const;
 export type ImageType = (typeof IMAGE_TYPES)[number];
 export const QUALITY_FLAGS = ["blurry", "glare_on_text", "card_cut_off", "too_dark"] as const;

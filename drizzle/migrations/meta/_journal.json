@@ -253,6 +253,34 @@
       "when": 1797781351583,
       "tag": "0035_scan_events",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797792566799,
+      "tag": "0036_collection_drafts",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1797792803203,
+      "tag": "0037_collection_drafts_guard_reset",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797793145906,
+      "tag": "0038_noop_placeholder_skip",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1797793314942,
+      "tag": "0039_collection_drafts_guard_cascade",
+      "breakpoints": true
     }
   ]
 }

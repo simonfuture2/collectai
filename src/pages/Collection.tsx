@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Table, TableHeader, TableBody, TableHead, TableRow, TableCell } from "@/components/ui/table";
-import { ArrowLeft, Camera, Trash2, Search, X, SlidersHorizontal, ChevronDown, LayoutGrid, List, Download, CheckSquare, FolderPlus, Check, Shield, RefreshCw, Package } from "lucide-react";
+import { Loader2, ArrowLeft, Camera, Trash2, Search, X, SlidersHorizontal, ChevronDown, LayoutGrid, List, Download, CheckSquare, FolderPlus, Check, Shield, RefreshCw, Package } from "lucide-react";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -110,6 +110,10 @@ const gradeRank = (g: string | null) => {
 
 const catOf = (c: any): string => (c.item_type === "sealed" ? "Sealed" : c.category || "Trading Card");
 
+const STUDYING = ["pending", "identifying", "pricing", "analyzing", "verifying"];
+/** A card whose full analysis is still running. */
+const isStudying = (card: unknown) => STUDYING.includes(String((card as any).analysis_status ?? ""));
+
 const Collection = () => {
   const insightCount = useInsightCount();
   const { isPro: hasPro } = useCredits();
@@ -152,6 +156,21 @@ const Collection = () => {
     }
     return () => { active = false; };
   }, [user]);
+
+  // Cards being studied refresh by themselves, so the label turns into the result.
+  const studyingIds = cards.filter(isStudying).map(c => c.id).join(",");
+  useEffect(() => {
+    if (!studyingIds) return;
+    const ids = studyingIds.split(",");
+    const timer = setInterval(async () => {
+      const { data, error } = await supabase.from("cards")
+        .select("id, card_name, card_set, card_year, rarity, condition_grade, estimated_value_low, estimated_value_high, analysis_status, analysis_depth, grade_numeric")
+        .in("id", ids);
+      if (error) { console.error("[collection] refresh failed", error.message); return; }
+      if (data?.some(r => !isStudying(r))) setCards(prev => prev.map(c => ({ ...c, ...(data.find(r => r.id === c.id) ?? {}) })) as typeof prev);
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [studyingIds]);
 
   useEffect(() => {
     if (user) {
@@ -819,7 +838,8 @@ const Collection = () => {
                       <span className="flex items-center gap-1.5">
                         {(card as any).item_type === "sealed" && <Package className="w-3.5 h-3.5 text-secondary flex-shrink-0" aria-label="Sealed" />}
                         {card.card_name || "Unknown"}
-                        {(card as any).analysis_depth === "price_only" && <Badge variant="outline" className="text-[9px] border-primary text-primary">Price only</Badge>}
+                        {isStudying(card) ? <Badge variant="outline" className="text-[9px] border-primary text-primary">Studying your card...</Badge>
+                          : (card as any).analysis_depth === "price_only" && <Badge variant="outline" className="text-[9px] border-primary text-primary">Price only</Badge>}
                         {card.authentiseal_serial && (
                           <span title="AuthentiSeal Certified"><Shield className="w-3.5 h-3.5 text-emerald-500 flex-shrink-0" /></span>
                         )}
@@ -919,7 +939,11 @@ const Collection = () => {
                           <FoilBadge label={`$${Math.round(cardValue(card))}+`} />
                         </div>
                       ) : null}
-                      {(card as any).analysis_depth === "price_only" && (
+                      {isStudying(card) ? (
+                        <span role="status" className="absolute inset-x-1.5 bottom-1.5 z-10 flex items-center justify-center gap-1 rounded-full bg-primary px-1.5 py-1 text-[10px] font-semibold text-primary-foreground">
+                          <Loader2 className="h-3 w-3 animate-spin" /> Studying your card...
+                        </span>
+                      ) : (card as any).analysis_depth === "price_only" && (
                         <span className="absolute bottom-1.5 right-1.5 z-10 text-[9px] font-semibold px-1.5 py-0.5 rounded-full bg-primary text-primary-foreground">Price only</span>
                       )}
                       {(card as any).item_type === "sealed" && (

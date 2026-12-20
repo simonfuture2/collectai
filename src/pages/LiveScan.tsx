@@ -1,4 +1,3 @@
-import { uploadBackPhoto } from "@/lib/backPhoto";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isAndroidApp, ANDROID_OUT_OF_CREDITS_MSG } from "@/lib/platform";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -81,7 +80,7 @@ export default function LiveScan() {
   const [lang, setLang] = useState<LangId>(() => ls(LS.lang, "any") as LangId);
   const [game, setGame] = useState(() => ls(LS.game, "auto"));
   const [sound, setSound] = useState(() => ls(LS.sound, "1") === "1");
-  const [mode, setMode] = useState<ScanMode>(() => (readShopMode() ? "insight" : ls(LS.mode, "price")) as ScanMode);
+  const [mode, setMode] = useState<ScanMode>(() => (readShopMode() || ls(LS.mode, "price") === "insight" ? "insight" : "price"));
   const sc = useLiveScanner();
   const location = useLocation();
   const debugOn = new URLSearchParams(location.search).get("debug") === "1";
@@ -115,8 +114,6 @@ export default function LiveScan() {
   const lastUpcRef = useRef<string | null>(null);
   const pulseRef = useRef(0);
   const blockedRef = useRef(false);
-  const awaitingBackRef = useRef<string | null>(null);
-  const [awaitingBack, setAwaitingBack] = useState<string | null>(null);
   const tilesRef = useRef<LiveTile[]>([]);
   tilesRef.current = tiles;
   const settingsRef = useRef({ lang, game, scanKind, mode });
@@ -258,30 +255,6 @@ export default function LiveScan() {
   /* ------------------------------ capture → price-check ------------------------------ */
   const sendCard = useCallback(async (card: HTMLCanvasElement, skipDup = false) => {
     if (!userId || busyRef.current) return;
-    // Collection: the deliberate shot right after a front is the back of that card.
-    const backFor = awaitingBackRef.current;
-    if (backFor && settingsRef.current.mode === "collection") {
-      busyRef.current = true; setBusy(true); capturingRef.current = true;
-      try {
-        const b: Blob | null = await new Promise(res => card.toBlob(res, "image/jpeg", LIVE.JPEG_QUALITY));
-        if (!b) throw new Error("no image");
-        const backPath = await uploadBackPhoto(userId, b, "back.jpg");
-        awaitingBackRef.current = null;
-        setAwaitingBack(null);
-        setTiles(prev => prev.map(t => (t.id === backFor ? { ...t, backPath } : t)));
-        patchSession(backFor, { backPath });
-        feedback();
-        setPill({ state: "capturing", text: "Back saved – next card", progress: 0 });
-      } catch {
-        setPill({ state: "searching", text: "Couldn't save the back – try again", progress: 0, error: true });
-      } finally {
-        busyRef.current = false; setBusy(false); capturingRef.current = false;
-        firstSeenRef.current = 0;
-        sc.resultUntil.current = performance.now() + LIVE.RESULT_MS;
-        sc.setPhase("result");
-      }
-      return;
-    }
     if (tilesRef.current.length >= TRAY_LIMIT) {
       flashPill(TRAY_FULL_TEXT, 1800, false);
       return;
@@ -356,10 +329,6 @@ export default function LiveScan() {
       const ms = Math.round(performance.now() - seenAt);
       setMetrics(m => ({ ...m, lastMs: ms }));
       console.log(`[live] card→price ${ms}ms server=${data.latencyMs}ms match=${sel?.name ?? "none"}`);
-      if (settingsRef.current.mode === "collection" && data.priceCheckId) {
-        awaitingBackRef.current = id; setAwaitingBack(id);
-        setPill({ state: "capturing", text: sel ? `Found – ${sel.name}. Flip it – scan the back` : "Flip it – scan the back", progress: 0 });
-      } else
       setPill({ state: "capturing", text: sel ? `Found – ${sel.name}` : "No match – tap the card below", progress: 0 });
       sc.resultUntil.current = performance.now() + LIVE.RESULT_MS;
       sc.setPhase("result");
@@ -697,7 +666,6 @@ export default function LiveScan() {
       setTiles(prev => [confirmed, ...prev]); setPendingTile(null); setOpenId(t.id);
       const entry = sessionEntry(confirmed);
       if (entry) addToSession(entry);
-      if (settingsRef.current.mode === "collection") { awaitingBackRef.current = t.id; setAwaitingBack(t.id); }
     } else {
       const updated: LiveTile = { ...t, selectedId: productId, status: "done" };
       setTiles(prev => prev.map(x => x.id === t.id ? updated : x));
@@ -710,16 +678,19 @@ export default function LiveScan() {
     }
   };
 
+  /** Cards for a collection are photographed front and back on their own screen. */
+  const openCollect = useCallback((ids: string[]) => {
+    const items = ids.map(id => selectedOf(tilesRef.current.find(t => t.id === id) as LiveTile)).filter(Boolean)
+      .map(c => ({ productId: c!.productId, finish: parallelOf(c!.name) ?? "Normal", name: c!.name }));
+    if (!items.length) return;
+    streamRef.current?.getTracks().forEach(t => t.stop());
+    streamRef.current = null;
+    navigate("/scan/collect", { state: { items } });
+  }, [navigate]);
+
   const saveOne = useCallback(async (id: string): Promise<string> => {
-    const currentMode = settingsRef.current.mode;
-    if (currentMode === "price") throw new Error("The new Add to Collection screen is required before this card can be saved.");
-    const purpose = currentMode === "insight" ? "insight" : "collection";
-    const backImagePath = tilesRef.current.find(t => t.id === id)?.backPath;
-    if (currentMode === "collection" && !backImagePath) {
-      awaitingBackRef.current = id; setAwaitingBack(id);
-      throw new Error("Scan the back of this card first – flip it and tap the button.");
-    }
-    const { data, error } = await supabase.functions.invoke("price-check-save", { body: { priceCheckId: id, scanPurpose: purpose, backImagePath, frontOnly: currentMode === "insight" } });
+    if (settingsRef.current.mode !== "insight") throw new Error("Use Add to collection to save this card with front and back photos.");
+    const { data, error } = await supabase.functions.invoke("price-check-save", { body: { priceCheckId: id, scanPurpose: "insight", frontOnly: true } });
     let cardId: string | undefined = data?.cardId;
     let saveError = data?.error as string | undefined;
     if (error) { const { body } = await statusOf(error); cardId = body?.cardId; saveError = body?.error ?? saveError ?? (error as Error).message; }
@@ -742,10 +713,11 @@ export default function LiveScan() {
 
   const sheetSave = async () => {
     if (!openTile) return;
+    if (mode !== "insight") { openCollect([openTile.id]); return; }
     setSheetBusy("save");
     const cardName = selectedOf(openTile)?.name ?? "this card";
-    try { await saveOne(openTile.id); toast({ title: mode === "insight" ? "Saved to Insights" : "Added to your collection", description: "Free · price only" }); }
-    catch (e) { if (mode === "collection" && !openTile.backPath) setOpenId(null); toast({ title: `Couldn't save ${cardName}`, description: (e as Error).message, variant: "destructive" }); }
+    try { await saveOne(openTile.id); toast({ title: "Saved to Insights", description: "Free · price only" }); }
+    catch (e) { toast({ title: `Couldn't save ${cardName}`, description: (e as Error).message, variant: "destructive" }); }
     finally { setSheetBusy(null); }
   };
 
@@ -815,12 +787,6 @@ export default function LiveScan() {
         <button type="button" aria-label="Close scanner" onClick={close} className="cam-glass rounded-full p-2"><X className="h-5 w-5" /></button>
       </div>
 
-      {awaitingBack && mode === "collection" && (
-        <div role="status" className="absolute inset-x-4 top-16 z-20 flex items-center justify-between gap-3 rounded-2xl cam-glass px-4 py-2 text-sm" style={{ marginTop: "env(safe-area-inset-top)" }}>
-          <span className="font-medium">Flip the card – scan the back to add it</span>
-          <button type="button" className="underline" onClick={() => { awaitingBackRef.current = null; setAwaitingBack(null); }}>Skip</button>
-        </div>
-      )}
       {isAdmin && debugOn && (
         <div data-testid="live-debug" className="absolute left-3 top-14 z-10 rounded-md cam-glass px-2 py-1 font-mono text-[10px] leading-tight" style={{ marginTop: "env(safe-area-inset-top)" }}>
           <div>manual shutter · state {sc.phase}</div>
@@ -928,7 +894,7 @@ export default function LiveScan() {
 
       <CardSheet tile={openTile} mode={mode} onClose={() => { if (pendingTile?.preview) URL.revokeObjectURL(pendingTile.preview); setPendingTile(null); setOpenId(null); }} onSelect={selectMatch} onSave={sheetSave} onFull={sheetFull}
         busy={sheetBusy} cost={isPro ? "Free with Pro" : "1 credit"} />
-      <ReviewSheet open={reviewOpen} onOpenChange={setReviewOpen} tiles={done} onClear={clearAll} />
+      <ReviewSheet open={reviewOpen} onOpenChange={setReviewOpen} tiles={done} onAdd={openCollect} onClear={clearAll} />
       <HelpSheet open={helpOpen} onOpenChange={setHelpOpen} effects={fxOn} onEffects={(on) => { setFxOn(on); lsSet(FX.LS_KEY, on ? "1" : "0"); }} />
 
       <Drawer open={gameOpen} onOpenChange={setGameOpen}>
@@ -951,16 +917,24 @@ export default function LiveScan() {
         <DrawerContent>
           <div className="mx-auto w-full max-w-md px-4 pb-8">
             <DrawerTitle className="py-3 font-display text-lg">What happens when you save?</DrawerTitle>
-            {(["price", "collection", "insight"] as ScanMode[]).map(m => (
-              <button key={m} type="button" onClick={() => { setMode(m); lsSet(LS.mode, m); setModeOpen(false); if (m !== "collection") { awaitingBackRef.current = null; setAwaitingBack(null); } }}
+            {(["price", "insight"] as ScanMode[]).map(m => (
+              <button key={m} type="button" onClick={() => { setMode(m); lsSet(LS.mode, m); setModeOpen(false); }}
                 className={`mb-2 flex w-full items-center justify-between rounded-xl border px-4 py-3 text-left ${m === mode ? "border-primary bg-primary/10" : "border-border"}`}>
                 <span>
                   <span className="block font-semibold">{MODE_LABEL[m]}</span>
-                  <span className="text-xs text-muted-foreground">{m === "price" ? "See the price, save if you want" : m === "collection" ? "Cards you own go into your collection" : "At a show or shop – save without owning"}</span>
+                  <span className="text-xs text-muted-foreground">{m === "price" ? "See the price, save if you want" : "At a show or shop – save without owning"}</span>
                 </span>
                 {m === mode && <Check className="h-4 w-4 text-primary" />}
               </button>
             ))}
+            <button type="button" onClick={() => { setModeOpen(false); stopCamera(); navigate("/scan/collect"); }}
+              className="flex w-full items-center justify-between rounded-xl border border-border px-4 py-3 text-left">
+              <span>
+                <span className="block font-semibold">{MODE_LABEL.collection}</span>
+                <span className="text-xs text-muted-foreground">Front and back photos, step by step</span>
+              </span>
+              <ArrowRight className="h-4 w-4 text-muted-foreground" />
+            </button>
           </div>
         </DrawerContent>
       </Drawer>

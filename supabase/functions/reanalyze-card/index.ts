@@ -4,7 +4,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { z } from "npm:zod@3";
-import { PRICE_ONLY_UPGRADE_CREDITS, FREE_SCANS_PER_HOUR, PRO_SCANS_PER_HOUR, billingFor, isProAccess, hasBothSides } from "./rules.ts";
+import { PRICE_ONLY_UPGRADE_CREDITS, FREE_SCANS_PER_HOUR, PRO_SCANS_PER_HOUR, billingFor, isProAccess, hasBothSides, analysisImages } from "./rules.ts";
 
 const json = (b: unknown, status = 200) =>
   new Response(JSON.stringify(b), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
@@ -144,7 +144,7 @@ Deno.serve(async (req) => {
         method: "POST",
         headers: { Authorization: `Bearer ${serviceKey}`, "Content-Type": "application/json" },
         body: JSON.stringify({
-          cardId, images: [{ label: "Front", url: signedUrl }, ...(backSignedUrl ? [{ label: "Back", url: backSignedUrl }] : [])],
+          cardId, images: analysisImages(signedUrl, backSignedUrl),
           category: card.category || "Trading Card", fastScan: false,
           identityHint: ladderMatch, pricechartingId: isUpgrade ? card.pricecharting_id : undefined,
         }),
