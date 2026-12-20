@@ -28,6 +28,8 @@ import ResultsStrip from "@/components/live/ResultsStrip";
 import CardSheet from "@/components/live/CardSheet";
 import ReviewSheet from "@/components/live/ReviewSheet";
 import HelpSheet from "@/components/live/HelpSheet";
+import ScanTutorial from "@/components/live/ScanTutorial";
+import { useScanTutorial } from "@/hooks/use-scan-tutorial";
 import { isDuplicateTile, MODE_LABEL, selectedOf, type LiveTile, type ScanMode } from "@/components/live/types";
 
 const LS = { lang: "live_lang", game: "live_game", sound: "live_sound", mode: "live_mode", camOk: "live_cam_ok" };
@@ -95,6 +97,7 @@ export default function LiveScan() {
   const [sheetBusy, setSheetBusy] = useState<"save" | "full" | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const tutorial = useScanTutorial(userId, "price");
   const [gameOpen, setGameOpen] = useState(false);
   const [modeOpen, setModeOpen] = useState(false);
   const [metrics, setMetrics] = useState({ cvMs: 0, detMs: 0, lastMs: 0 });
@@ -118,7 +121,7 @@ export default function LiveScan() {
   tilesRef.current = tiles;
   const settingsRef = useRef({ lang, game, scanKind, mode });
   settingsRef.current = { lang, game, scanKind, mode };
-  blockedRef.current = !!openId || reviewOpen || helpOpen || gameOpen || modeOpen || perm !== "live";
+  blockedRef.current = !!openId || reviewOpen || helpOpen || tutorial.open || gameOpen || modeOpen || perm !== "live";
 
   /* ------------------------------ auth + device ------------------------------ */
   useEffect(() => {
@@ -799,7 +802,7 @@ export default function LiveScan() {
       {/* Right-side buttons */}
       {perm === "live" && (
         <div className="absolute right-3 top-1/4 flex flex-col gap-3">
-          <RoundBtn label="Help" onClick={() => setHelpOpen(true)}><HelpCircle className="h-5 w-5" /></RoundBtn>
+          <RoundBtn label="Help" onClick={() => tutorial.setOpen(true)}><HelpCircle className="h-5 w-5" /></RoundBtn>
           <RoundBtn label={`Language: ${langMeta.label}`} onClick={() => { const n = nextLanguage(lang); setLang(n); lsSet(LS.lang, n); }}>
             <span className="text-lg leading-none">{langMeta.flag}</span>
           </RoundBtn>
@@ -895,6 +898,8 @@ export default function LiveScan() {
       <CardSheet tile={openTile} mode={mode} onClose={() => { if (pendingTile?.preview) URL.revokeObjectURL(pendingTile.preview); setPendingTile(null); setOpenId(null); }} onSelect={selectMatch} onSave={sheetSave} onFull={sheetFull}
         busy={sheetBusy} cost={isPro ? "Free with Pro" : "1 credit"} />
       <ReviewSheet open={reviewOpen} onOpenChange={setReviewOpen} tiles={done} onAdd={openCollect} onClear={clearAll} />
+      <ScanTutorial mode="price" open={tutorial.open} onClose={() => tutorial.setOpen(false)} hidden={tutorial.hidden} onHidden={tutorial.setHidden}
+        onMoreTips={() => { tutorial.setOpen(false); setHelpOpen(true); }} />
       <HelpSheet open={helpOpen} onOpenChange={setHelpOpen} effects={fxOn} onEffects={(on) => { setFxOn(on); lsSet(FX.LS_KEY, on ? "1" : "0"); }} />
 
       <Drawer open={gameOpen} onOpenChange={setGameOpen}>

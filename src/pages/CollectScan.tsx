@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
-import { ArrowLeft, Camera, Check, CheckCircle2, Loader2, RefreshCw, Sun, TriangleAlert, X, Zap, ZapOff } from "lucide-react";
+import { ArrowLeft, Camera, Check, CheckCircle2, HelpCircle, Loader2, RefreshCw, Sun, TriangleAlert, X, Zap, ZapOff } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { pickBackPhoto } from "@/lib/backPhoto";
 import {
@@ -10,6 +10,9 @@ import {
 } from "@/lib/collectFlow";
 import { createDraft, discardDraft, saveDraftPhoto, type CollectDraft } from "@/lib/collectPhotos";
 import type { CollectOption, CollectResult } from "@/lib/collectVerify";
+import HelpSheet from "@/components/live/HelpSheet";
+import ScanTutorial from "@/components/live/ScanTutorial";
+import { useScanTutorial } from "@/hooks/use-scan-tutorial";
 
 type Shot = { blob: Blob | null; url: string };
 type SaveState = "idle" | "saving" | "saved" | "error";
@@ -72,6 +75,8 @@ export default function CollectScan() {
   const [torchCap, setTorchCap] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
   const [queue, setQueue] = useState(readQueue);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const tutorial = useScanTutorial(userId, "collect");
 
   const item = queue.items[queue.index] ?? null;
   const cameraStep = step === "front" || step === "back";
@@ -340,6 +345,7 @@ export default function CollectScan() {
               {torchOn ? <Zap className="h-6 w-6" /> : <ZapOff className="h-6 w-6" />}
             </button>
           )}
+          <button type="button" aria-label="Help" onClick={() => tutorial.setOpen(true)} className="cam-glass flex h-14 w-14 items-center justify-center rounded-full"><HelpCircle className="h-6 w-6" /></button>
           <button type="button" aria-label="Close" onClick={close} className="cam-glass flex h-14 w-14 items-center justify-center rounded-full"><X className="h-6 w-6" /></button>
         </div>
       </header>
@@ -511,6 +517,10 @@ export default function CollectScan() {
             onClick={() => (back === null ? close() : setStep(back))}><ArrowLeft className="h-5 w-5" /> Back</button>
         </footer>
       )}
+
+      <ScanTutorial mode="collect" open={tutorial.open} onClose={() => tutorial.setOpen(false)} hidden={tutorial.hidden} onHidden={tutorial.setHidden}
+        onMoreTips={() => { tutorial.setOpen(false); setHelpOpen(true); }} />
+      <HelpSheet open={helpOpen} onOpenChange={setHelpOpen} />
     </div>
   );
 }

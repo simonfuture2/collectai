@@ -16,6 +16,7 @@ import Footer from "@/components/Footer";
 import ThemeToggle from "@/components/ThemeToggle";
 import PublicCollectionToggle from "@/components/PublicCollectionToggle";
 import MarketingOptInToggle from "@/components/MarketingOptInToggle";
+import ScanTipsToggle from "@/components/ScanTipsToggle";
 import { usePushNotifications } from "@/hooks/use-push-notifications";
 import AchievementsRow from "@/components/AchievementsRow";
 import PortfolioHero from "@/components/PortfolioHero";
@@ -270,6 +271,7 @@ const Dashboard = () => {
                     <ReferralCard userId={user.id} />
                     <PublicCollectionToggle userId={user.id} />
                     <MarketingOptInToggle userId={user.id} />
+                    <ScanTipsToggle userId={user.id} />
                   </div>
                   <div className="mt-6">
                     <ConnectedAccounts />

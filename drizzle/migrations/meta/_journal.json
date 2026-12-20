@@ -281,6 +281,13 @@
       "when": 1797793314942,
       "tag": "0039_collection_drafts_guard_cascade",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797794480041,
+      "tag": "0040_scan_tutorial_settings",
+      "breakpoints": true
     }
   ]
 }

@@ -1,5 +1,9 @@
 # Roadmap
 
+## Scan tutorials
+- [x] Price Check and Add to Collection tutorials, saved per account, Dashboard "Show scan tips" switch
+- [x] Tests and signed-in browser checks (iPad portrait/landscape, phone)
+
 ## Guided Add to Collection (/scan/collect)
 - [x] Draft record, photo saving, photo checks and add-card services
 - [x] Guided screen, live-scanner hand-over, old back step removed

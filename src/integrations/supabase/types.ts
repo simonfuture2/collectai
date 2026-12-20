@@ -2575,6 +2575,8 @@ export type Database = {
           public_collection_enabled: boolean
           public_collection_slug: string | null
           signup_ref: string | null
+          tutorial_collect_hidden: boolean
+          tutorial_price_check_hidden: boolean
           updated_at: string
         }
         ComputedFields: never
@@ -2588,6 +2590,8 @@ export type Database = {
           public_collection_enabled?: boolean
           public_collection_slug?: string | null
           signup_ref?: string | null
+          tutorial_collect_hidden?: boolean
+          tutorial_price_check_hidden?: boolean
           updated_at?: string
         }
         Update: {
@@ -2600,6 +2604,8 @@ export type Database = {
           public_collection_enabled?: boolean
           public_collection_slug?: string | null
           signup_ref?: string | null
+          tutorial_collect_hidden?: boolean
+          tutorial_price_check_hidden?: boolean
           updated_at?: string
         }
         Relationships: []
