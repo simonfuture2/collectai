@@ -25,6 +25,16 @@ export type LiveTile = {
 
 export const selectedOf = (t: LiveTile) => t.needsConfirmation ? null : t.candidates.find(c => c.productId === t.selectedId) ?? t.candidates[0] ?? null;
 
+const finishKey = (c: PriceCandidate) => (c.parallel ?? c.name.match(/\[([^\]]+)\]/)?.[1] ?? "Normal").trim().toLowerCase();
+export const isDuplicateTile = (tiles: LiveTile[], candidate: LiveTile) => {
+  const chosen = selectedOf(candidate);
+  if (!chosen) return false;
+  return tiles.some(t => {
+    const existing = selectedOf(t);
+    return existing?.productId === chosen.productId && finishKey(existing) === finishKey(chosen);
+  });
+};
+
 export const MODE_LABEL: Record<ScanMode, string> = { price: "Price check", collection: "Add to collection", insight: "Insights" };
 
 export const ebaySoldUrl = (q: string) =>

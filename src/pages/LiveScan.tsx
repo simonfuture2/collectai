@@ -20,7 +20,7 @@ import {
   loadOpenCV, cooldownDone, trackPhase, loopPaused, hamming, nextLanguage, quadMotion, warpCard,
   type LangId, type Quad, type ScanState,
 } from "@/lib/liveDetect";
-import { addToSession, clearSession, patchSession, readSession, removeFromSession, updateSessionPick } from "@/lib/priceSession";
+import { addToSession, clearSession, patchSession, readSession, removeFromSession, TRAY_LIMIT } from "@/lib/priceSession";
 import { rejectionText } from "@/lib/scanRejection";
 import { parallelOf, ungradedPrice } from "@/lib/priceLadder";
 import { readShopMode } from "@/lib/partnerShops";
@@ -29,9 +29,10 @@ import ResultsStrip from "@/components/live/ResultsStrip";
 import CardSheet from "@/components/live/CardSheet";
 import ReviewSheet from "@/components/live/ReviewSheet";
 import HelpSheet from "@/components/live/HelpSheet";
-import { MODE_LABEL, selectedOf, type LiveTile, type ScanMode } from "@/components/live/types";
+import { isDuplicateTile, MODE_LABEL, selectedOf, type LiveTile, type ScanMode } from "@/components/live/types";
 
 const LS = { lang: "live_lang", game: "live_game", sound: "live_sound", mode: "live_mode", camOk: "live_cam_ok" };
+const TRAY_FULL_TEXT = "Tray full – remove a card or tap the arrow to review.";
 const ls = (k: string, d: string) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
 const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
 
@@ -43,6 +44,18 @@ const statusOf = async (error: unknown): Promise<{ status: number | null; body: 
   let body: any = null;
   try { body = await ctx.clone().json(); } catch { /* ignore */ }
   return { status: ctx.status, body };
+};
+
+const sessionEntry = (t: LiveTile) => {
+  if (!t.imagePath || t.id.startsWith("tmp-")) return null;
+  const c = selectedOf(t);
+  return {
+    priceCheckId: t.id, imagePath: t.imagePath, name: c?.name ?? "No match", price: ungradedPrice(c?.ladder), at: t.at,
+    number: c?.number ?? null, set: c?.set ?? null, parallel: c ? parallelOf(c.name) : null, language: t.language,
+    candidateCount: t.candidates.length, productId: c?.productId ?? null, savedCardId: t.savedCardId,
+    candidates: t.candidates, selectedId: t.selectedId, matchLevel: t.matchLevel, needsConfirmation: !!t.needsConfirmation,
+    printed: t.printed, backPath: t.backPath ?? null,
+  };
 };
 
 export default function LiveScan() {
@@ -123,13 +136,17 @@ export default function LiveScan() {
   // Restore this session's live scans after a refresh.
   useEffect(() => {
     if (!userId) return;
-    const saved = readSession().filter(s => s.imagePath.includes("/live-")).sort((a, b) => b.at - a.at);
+    const saved = readSession().filter(s => s.imagePath.includes("/live-")).sort((a, b) => b.at - a.at).slice(0, TRAY_LIMIT);
     if (!saved.length) return;
-    const restored: LiveTile[] = saved.map(s => ({
-      id: s.priceCheckId, kind: "card", status: s.productId || s.price != null ? "done" : "nomatch", preview: null, imagePath: s.imagePath,
-      candidates: s.productId ? [{ productId: s.productId, name: s.name, set: s.set ?? null, number: s.number ?? null, ladder: s.price != null ? { ungraded: s.price } : {}, url: `https://www.pricecharting.com/game/${s.productId}` }] : [],
-      selectedId: s.productId ?? null, language: s.language ?? null, savedCardId: s.savedCardId ?? null, at: s.at,
-    }));
+    const restored: LiveTile[] = saved.map(s => {
+      const candidates = s.candidates?.length ? s.candidates : s.productId ? [{ productId: s.productId, name: s.name, set: s.set ?? null, number: s.number ?? null, ladder: s.price != null ? { ungraded: s.price } : {}, url: `https://www.pricecharting.com/game/${s.productId}` }] : [];
+      return {
+        id: s.priceCheckId, kind: "card", status: s.productId || s.price != null ? "done" : "nomatch", preview: null, imagePath: s.imagePath,
+        candidates, selectedId: s.selectedId !== undefined ? s.selectedId : s.productId ?? null, language: s.language ?? null,
+        savedCardId: s.savedCardId ?? null, at: s.at, matchLevel: s.matchLevel, needsConfirmation: false,
+        printed: s.printed, backPath: s.backPath ?? null,
+      };
+    });
     setTiles(restored);
     supabase.storage.from("card-images").createSignedUrls(restored.map(t => t.imagePath!), 3600).then(({ data }) => {
       if (!data) return;
@@ -252,6 +269,7 @@ export default function LiveScan() {
         awaitingBackRef.current = null;
         setAwaitingBack(null);
         setTiles(prev => prev.map(t => (t.id === backFor ? { ...t, backPath } : t)));
+        patchSession(backFor, { backPath });
         feedback();
         setPill({ state: "capturing", text: "Back saved – next card", progress: 0 });
       } catch {
@@ -264,6 +282,10 @@ export default function LiveScan() {
       }
       return;
     }
+    if (tilesRef.current.length >= TRAY_LIMIT) {
+      flashPill(TRAY_FULL_TEXT, 1800, false);
+      return;
+    }
     const hash = canvasHash(card);
     void skipDup; // the cooldown (not this function) decides whether a card is new
     busyRef.current = true; setBusy(true);
@@ -271,11 +293,10 @@ export default function LiveScan() {
     if (Capacitor.isNativePlatform()) Haptics.impact({ style: ImpactStyle.Medium }).catch(() => {}); else navigator.vibrate?.(8);
     capturingRef.current = true; pulseRef.current = performance.now();
     const seenAt = firstSeenRef.current || performance.now();
-    const tempId = `tmp-${Date.now()}`;
+    const fallbackId = `tmp-${Date.now()}`;
     const blob: Blob | null = await new Promise(r => card.toBlob(r, "image/jpeg", LIVE.JPEG_QUALITY));
     if (!blob) { busyRef.current = false; setBusy(false); capturingRef.current = false; return; }
     const preview = URL.createObjectURL(blob);
-    setTiles(prev => [{ id: tempId, kind: "card", status: "checking", preview, imagePath: null, candidates: [], selectedId: null, language: null, savedCardId: null, at: Date.now() }, ...prev]);
     setPill({ state: "capturing", text: PILL.capturing, progress: 1 });
     const path = `${userId}/live-${Date.now()}.jpg`;
     try {
@@ -289,7 +310,6 @@ export default function LiveScan() {
       const { data, error } = await supabase.functions.invoke("price-check", { body });
       if (!error && (data?.rejected || data?.noMatch)) {
         // Not a readable card front: nothing reaches the tray; hold the message until "Try again".
-        setTiles(prev => prev.filter(t => t.id !== tempId));
         URL.revokeObjectURL(preview);
         setRejection(data.noMatch ? data.message : rejectionText(data.reason));
         setPill({ state: "searching", text: PILL.searching, progress: 0 });
@@ -303,25 +323,35 @@ export default function LiveScan() {
       lastHashRef.current = hash;
       const candidates: PriceCandidate[] = data.candidates ?? [];
       const sel: PriceCandidate | null = data.needsConfirmation ? null : data.selected ?? candidates[0] ?? null;
-      const id: string = data.priceCheckId ?? tempId;
+      const id: string = data.priceCheckId ?? fallbackId;
       const language = data.identification?.language ?? null;
       const tile: LiveTile = {
         id, kind: "card", status: sel ? "done" : "nomatch", preview, imagePath: path, candidates, selectedId: sel?.productId ?? null,
         language, savedCardId: null, at: Date.now(), matchLevel: data.matchLevel, needsConfirmation: !!data.needsConfirmation, printed: data.identification?.best,
       };
       if (data.needsConfirmation) {
-        setTiles(prev => prev.filter(t => t.id !== tempId));
         setPendingTile(tile);
         setPill({ state: "capturing", text: "Which one is yours?", progress: 0 });
         sc.setPhase("result");
         return;
       }
-      setTiles(prev => prev.map(t => (t.id === tempId ? tile : t)));
-      if (data.priceCheckId) addToSession({
-        priceCheckId: id, imagePath: path, name: sel?.name ?? "No match", price: ungradedPrice(sel?.ladder), at: Date.now(),
-        number: sel?.number ?? null, set: sel?.set ?? null, parallel: sel ? parallelOf(sel.name) : null, language,
-        candidateCount: candidates.length, productId: sel?.productId ?? null,
-      });
+      if (isDuplicateTile(tilesRef.current, tile)) {
+        URL.revokeObjectURL(preview);
+        flashPill("Already saved", 1800, false);
+        sc.resultUntil.current = performance.now() + LIVE.RESULT_MS;
+        sc.setPhase("result");
+        return;
+      }
+      if (tilesRef.current.length >= TRAY_LIMIT) {
+        URL.revokeObjectURL(preview);
+        flashPill(TRAY_FULL_TEXT, 1800, false);
+        sc.resultUntil.current = performance.now() + LIVE.RESULT_MS;
+        sc.setPhase("result");
+        return;
+      }
+      setTiles(prev => [tile, ...prev]);
+      const entry = sessionEntry(tile);
+      if (entry) addToSession(entry);
       feedback();
       const ms = Math.round(performance.now() - seenAt);
       setMetrics(m => ({ ...m, lastMs: ms }));
@@ -335,7 +365,6 @@ export default function LiveScan() {
       sc.setPhase("result");
     } catch (e) {
       const status = (e as { status?: number | null }).status ?? null;
-      setTiles(prev => prev.filter(t => t.id !== tempId));
       URL.revokeObjectURL(preview);
       const { text } = errorPill(status);
       console.warn("[live] price-check failed", status, (e as Error).message);
@@ -655,13 +684,25 @@ export default function LiveScan() {
     if (error || data?.error) { toast({ title: "Couldn't save your choice", variant: "destructive" }); return; }
     if (t.needsConfirmation) {
       const confirmed: LiveTile = { ...t, selectedId: productId, needsConfirmation: false, status: "done" };
+      if (isDuplicateTile(tilesRef.current, confirmed)) {
+        if (t.preview) URL.revokeObjectURL(t.preview);
+        setPendingTile(null); setOpenId(null);
+        flashPill("Already saved", 1800, false);
+        return;
+      }
+      if (tilesRef.current.length >= TRAY_LIMIT) {
+        flashPill(TRAY_FULL_TEXT, 1800, false);
+        return;
+      }
       setTiles(prev => [confirmed, ...prev]); setPendingTile(null); setOpenId(t.id);
-      addToSession({ priceCheckId: t.id, imagePath: t.imagePath, name: o.name, price: ungradedPrice(o.ladder), at: t.at,
-        productId, set: o.set, number: o.number, parallel: parallelOf(o.name), language: t.language, candidateCount: t.candidates.length });
+      const entry = sessionEntry(confirmed);
+      if (entry) addToSession(entry);
       if (settingsRef.current.mode === "collection") { awaitingBackRef.current = t.id; setAwaitingBack(t.id); }
     } else {
-      setTiles(prev => prev.map(x => x.id === t.id ? { ...x, selectedId: productId, status: "done" } : x));
-      updateSessionPick(t.id, o.name, ungradedPrice(o.ladder), undefined, { productId, set: o.set, number: o.number, parallel: parallelOf(o.name) });
+      const updated: LiveTile = { ...t, selectedId: productId, status: "done" };
+      setTiles(prev => prev.map(x => x.id === t.id ? updated : x));
+      const entry = sessionEntry(updated);
+      if (entry) patchSession(t.id, entry);
     }
     if (t.savedCardId) {
       await supabase.from("cards").update({ card_name: o.name, card_set: o.set, pricecharting_id: productId, pc_prices: o.ladder, estimated_value_low: o.ladder.ungraded ?? null, estimated_value_high: o.ladder.ungraded ?? null })
@@ -671,16 +712,18 @@ export default function LiveScan() {
 
   const saveOne = useCallback(async (id: string): Promise<string> => {
     const currentMode = settingsRef.current.mode;
+    if (currentMode === "price") throw new Error("The new Add to Collection screen is required before this card can be saved.");
     const purpose = currentMode === "insight" ? "insight" : "collection";
     const backImagePath = tilesRef.current.find(t => t.id === id)?.backPath;
     if (currentMode === "collection" && !backImagePath) {
       awaitingBackRef.current = id; setAwaitingBack(id);
       throw new Error("Scan the back of this card first – flip it and tap the button.");
     }
-    const { data, error } = await supabase.functions.invoke("price-check-save", { body: { priceCheckId: id, scanPurpose: purpose, backImagePath, frontOnly: currentMode !== "collection" } });
+    const { data, error } = await supabase.functions.invoke("price-check-save", { body: { priceCheckId: id, scanPurpose: purpose, backImagePath, frontOnly: currentMode === "insight" } });
     let cardId: string | undefined = data?.cardId;
-    if (error) { const { body } = await statusOf(error); cardId = body?.cardId; }
-    if (!cardId) throw new Error(data?.error || "Could not save");
+    let saveError = data?.error as string | undefined;
+    if (error) { const { body } = await statusOf(error); cardId = body?.cardId; saveError = body?.error ?? saveError ?? (error as Error).message; }
+    if (!cardId) throw new Error(saveError || "Could not save");
     setTiles(prev => prev.map(t => (t.id === id ? { ...t, savedCardId: cardId! } : t)));
     patchSession(id, { savedCardId: cardId });
     return cardId;
@@ -700,8 +743,9 @@ export default function LiveScan() {
   const sheetSave = async () => {
     if (!openTile) return;
     setSheetBusy("save");
+    const cardName = selectedOf(openTile)?.name ?? "this card";
     try { await saveOne(openTile.id); toast({ title: mode === "insight" ? "Saved to Insights" : "Added to your collection", description: "Free · price only" }); }
-    catch (e) { if (!openTile.backPath) setOpenId(null); toast({ title: "Couldn't save", description: (e as Error).message, variant: "destructive" }); }
+    catch (e) { if (mode === "collection" && !openTile.backPath) setOpenId(null); toast({ title: `Couldn't save ${cardName}`, description: (e as Error).message, variant: "destructive" }); }
     finally { setSheetBusy(null); }
   };
 
@@ -713,29 +757,8 @@ export default function LiveScan() {
     }
     setSheetBusy("full");
     try { const cardId = await fullOne(openTile.id); refreshCredits(); toast({ title: "Full analysis started" }); stopCamera(); navigate(`/card/${cardId}`); }
-    catch (e) { toast({ title: "Analysis could not start", description: (e as Error).message, variant: "destructive" }); }
+    catch (e) { toast({ title: `Analysis could not start for ${selectedOf(openTile)?.name ?? "this card"}`, description: (e as Error).message, variant: "destructive" }); }
     finally { setSheetBusy(null); }
-  };
-
-  const saveAll = async (ids: string[], progress: (n: number) => void) => {
-    let ok = 0, done = 0;
-    for (const id of ids) {
-      try { await saveOne(id); ok++; } catch { /* keep going */ }
-      progress(++done);
-    }
-    toast({ title: `${ok} of ${ids.length} saved`, description: ok < ids.length ? "Some couldn't be saved. Try them again." : "Free · price only" });
-    return ok;
-  };
-
-  const fullAll = async (ids: string[], progress: (n: number) => void) => {
-    let ok = 0, done = 0, outOfCredits = false;
-    for (const id of ids) {
-      if (outOfCredits) { progress(++done); continue; }
-      try { await fullOne(id); ok++; } catch (e) { if ((e as { status?: number }).status === 402) outOfCredits = true; }
-      progress(++done);
-    }
-    refreshCredits();
-    toast({ title: `Full analysis started on ${ok} card${ok === 1 ? "" : "s"}`, description: outOfCredits ? "Ran out of credits before the rest." : "Results appear in your collection." });
   };
 
   const removeTile = (t: LiveTile) => {
@@ -756,6 +779,7 @@ export default function LiveScan() {
 
   const shutter = () => {
     if (scanKind === "barcode") return;
+    if (tilesRef.current.length >= TRAY_LIMIT) { flashPill(TRAY_FULL_TEXT, 1800, false); return; }
     if (busyRef.current || sc.phaseRef.current === "rejected") return;
     pausedUntilRef.current = 0;
     lastHashRef.current = null; // a deliberate tap always scans
@@ -773,6 +797,7 @@ export default function LiveScan() {
   const langMeta = LANGUAGES.find(l => l.id === lang) ?? LANGUAGES[0];
   const gameMeta = GAMES.find(g => g.id === game) ?? GAMES[0];
   const done = tiles.filter(t => t.status !== "checking");
+  const trayFull = tiles.length >= TRAY_LIMIT;
   const d = sc.debug;
 
   /* ------------------------------ render ------------------------------ */
@@ -872,7 +897,7 @@ export default function LiveScan() {
           <button type="button" aria-label="Scan a photo from your gallery" onClick={() => fileRef.current?.click()} className="cam-glass rounded-full p-2.5"><ImageIcon className="h-5 w-5" /></button>
           {perm === "live" && (
             <div role="status" aria-live="polite" className={`relative overflow-hidden rounded-full px-4 py-1.5 text-sm font-medium cam-glass ${pill.state === "capturing" ? "cam-ok" : ""}`}>
-              <span className="relative">{pill.text}</span>
+              <span className="relative">{trayFull ? TRAY_FULL_TEXT : pill.text}</span>
             </div>
           )}
           <span className="w-10" />
@@ -884,7 +909,7 @@ export default function LiveScan() {
           <button type="button" onClick={() => setGameOpen(true)} className="cam-glass flex w-24 items-center justify-center gap-1 truncate rounded-full px-3 py-2 text-xs font-medium">
             {gameMeta.label}<ChevronDown className="h-3.5 w-3.5 shrink-0" />
           </button>
-          <button type="button" aria-label="Capture" onClick={shutter} disabled={perm !== "live" || scanKind === "barcode" || busy || !!rejection}
+          <button type="button" aria-label="Capture" onClick={shutter} disabled={perm !== "live" || scanKind === "barcode" || busy || !!rejection || trayFull}
             className="flex h-[4.5rem] w-[4.5rem] items-center justify-center rounded-full border-4 border-[hsl(var(--cam-fg))] disabled:opacity-40">
             <span className={`h-14 w-14 rounded-full ${pill.state === "capturing" ? "cam-ok-bg" : "bg-[hsl(var(--cam-fg))]"}`} />
           </button>
@@ -903,8 +928,7 @@ export default function LiveScan() {
 
       <CardSheet tile={openTile} mode={mode} onClose={() => { if (pendingTile?.preview) URL.revokeObjectURL(pendingTile.preview); setPendingTile(null); setOpenId(null); }} onSelect={selectMatch} onSave={sheetSave} onFull={sheetFull}
         busy={sheetBusy} cost={isPro ? "Free with Pro" : "1 credit"} />
-      <ReviewSheet open={reviewOpen} onOpenChange={setReviewOpen} tiles={done} mode={mode} isPro={isPro} credits={credits}
-        onSaveAll={saveAll} onFullAll={fullAll} onClear={clearAll} />
+      <ReviewSheet open={reviewOpen} onOpenChange={setReviewOpen} tiles={done} onClear={clearAll} />
       <HelpSheet open={helpOpen} onOpenChange={setHelpOpen} effects={fxOn} onEffects={(on) => { setFxOn(on); lsSet(FX.LS_KEY, on ? "1" : "0"); }} />
 
       <Drawer open={gameOpen} onOpenChange={setGameOpen}>

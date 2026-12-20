@@ -1,5 +1,10 @@
 # Roadmap
 
+## Price Check tray and review
+- [x] Confirmed-only five-card tray, dedupe, complete session restore
+- [x] Empty-selection review, clear confirmation and Prompt 5 placeholders
+- [x] Insights-only front-only card saves, focused tests, browser checks and deployment
+
 ## Printed-text Price Check matching
 - [x] Strict game/name/number matching, extraction and audit persistence
 - [x] Finish options, pending confirmation and price display
@@ -7,7 +12,7 @@
 
 ## Manual live scanner
 - [x] Shutter-only capture, hint-only detection and manual scan effects
-- [x] Front-only saves for Price Check and Insights; collection back step unchanged
+- [x] Front-only saves for Insights; collection cards require front and back photos
 - [x] Scanner tests and iPad portrait/landscape browser checks
 
 ## Outreach

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, X } from "lucide-react";
-import { parallelOf, ungradedPrice } from "@/lib/priceLadder";
+import { finishOf, ungradedPrice } from "@/lib/priceLadder";
 import { flagFor } from "@/lib/liveDetect";
+import { TRAY_LIMIT } from "@/lib/priceSession";
 import { selectedOf, type LiveTile } from "./types";
 
 const money = (n: number) => `$${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -34,14 +35,14 @@ export default function ResultsStrip({ tiles, onOpen, onRemove }: {
   const shown = useCountUp(total);
   return (
     <div className="cam-glass rounded-2xl px-3 pt-2 pb-2.5">
-      <div className="flex items-baseline justify-between">
-        <span className="text-xs cam-muted">Total value</span>
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="text-xs cam-muted">{tiles.length} of {TRAY_LIMIT} saved</span>
         <span className="font-display text-lg font-bold font-numeric" aria-live="polite">{money(shown)}</span>
       </div>
       {tiles.length === 0 ? (
         <p className="py-3 text-center text-xs cam-muted">Scanned cards appear here</p>
       ) : (
-        <div className="mt-1.5 flex gap-2 overflow-x-auto snap-x snap-mandatory pb-0.5" style={{ scrollbarWidth: "none" }}>
+        <div className="mt-1.5 flex gap-2 overflow-x-auto snap-x snap-mandatory pb-0.5 pt-1" style={{ scrollbarWidth: "none" }}>
           {tiles.map((t) => <Tile key={t.id} t={t} onOpen={onOpen} onRemove={onRemove} />)}
         </div>
       )}
@@ -52,7 +53,7 @@ export default function ResultsStrip({ tiles, onOpen, onRemove }: {
 function Tile({ t, onOpen, onRemove }: { t: LiveTile; onOpen: (t: LiveTile) => void; onRemove: (t: LiveTile) => void }) {
   const c = selectedOf(t);
   const raw = ungradedPrice(c?.ladder);
-  const par = c ? parallelOf(c.name) : null;
+  const finish = c ? finishOf(c.name) : null;
   const flag = flagFor(t.language);
   const name = t.kind === "sealed" ? t.sealed?.name : c?.name.replace(/\[[^\]]*\]/g, "").replace(/#\s*\S+/g, "").replace(/\s+/g, " ").trim();
   return (
@@ -64,17 +65,14 @@ function Tile({ t, onOpen, onRemove }: { t: LiveTile; onOpen: (t: LiveTile) => v
         </div>
         <div className="min-w-0 flex-1">
           {t.status === "checking" ? (
-            <div className="space-y-1.5 pt-1">
-              <div className="h-2.5 w-full animate-pulse rounded bg-[hsl(var(--cam-fg)/0.2)]" />
-              <div className="h-2.5 w-2/3 animate-pulse rounded bg-[hsl(var(--cam-fg)/0.2)]" />
-            </div>
+            <p className="pt-3 text-[11px] leading-tight cam-muted">Looking up…</p>
           ) : t.status === "nomatch" ? (
             <p className="text-[11px] leading-tight">No match – tap to see options</p>
           ) : (
             <>
               <p className="truncate text-[11px] font-semibold leading-tight">{name}{c?.number && t.kind === "card" ? ` #${c.number}` : ""}</p>
               <div className="flex items-center gap-1">
-                {par && <span className="truncate rounded bg-primary/30 px-1 text-[9px]">{par}</span>}
+                {finish && <span className="truncate rounded bg-primary/30 px-1 text-[9px]">{finish}</span>}
                 {flag && <span className="text-[10px]">{flag}</span>}
               </div>
               <p className="truncate text-[10px] cam-muted">{t.kind === "sealed" ? t.sealed?.set : c?.set}</p>
@@ -88,8 +86,8 @@ function Tile({ t, onOpen, onRemove }: { t: LiveTile; onOpen: (t: LiveTile) => v
       </button>
       {t.savedCardId && <span className="absolute left-1 top-1 rounded-full cam-ok-bg p-0.5"><Check className="h-2.5 w-2.5" /></span>}
       {t.status !== "checking" && (
-        <button type="button" aria-label="Remove" onClick={() => onRemove(t)}
-          className="absolute -right-1 -top-1 rounded-full cam-glass p-0.5"><X className="h-3 w-3" /></button>
+        <button type="button" aria-label={`Remove ${name || "scan"}`} onClick={() => onRemove(t)}
+          className="absolute -right-1 -top-1 flex h-11 w-11 items-center justify-center rounded-full cam-glass"><X className="h-5 w-5" /></button>
       )}
     </div>
   );

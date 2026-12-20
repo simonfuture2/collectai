@@ -22,8 +22,8 @@ Deno.serve(async (req) => {
     const parsed = Body.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return json({ error: parsed.error.flatten().fieldErrors }, 400);
     const { priceCheckId, folderId, scanPurpose, backImagePath, frontOnly } = parsed.data;
-    // Live Price Check / Insights explicitly allow front-only saves; collection saves still need a back.
-    const photoError = savePhotoError(userId, backImagePath, frontOnly);
+    // Only an explicit Insights save may create a card without a back; collection saves still need both sides.
+    const photoError = savePhotoError(userId, backImagePath, frontOnly, scanPurpose ?? "collection");
     if (photoError === "needsBack") return json({ error: "Add a photo of the back of the card first", needsBack: true }, 400);
     if (photoError === "invalidBack") return json({ error: "Invalid back photo" }, 400);
     const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);

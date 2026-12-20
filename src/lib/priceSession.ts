@@ -1,11 +1,17 @@
+import type { PriceCandidate } from "@/lib/packRip";
+
 export type SessionCheck = {
   priceCheckId: string; imagePath: string; name: string; price: number | null; at: number;
   number?: string | null; set?: string | null; parallel?: string | null; language?: string | null;
   candidateCount?: number; productId?: number | null; savedCardId?: string | null;
+  // Complete live-scanner state. Object URLs are deliberately excluded and rebuilt from imagePath.
+  candidates?: PriceCandidate[]; selectedId?: number | null; matchLevel?: "EXACT" | "PARTIAL" | "NONE";
+  needsConfirmation?: boolean; backPath?: string | null;
+  printed?: { name?: string; collector_number?: string; set_total?: string; set?: string; variant?: string };
 };
 
 const KEY = "pc_session";
-export const TRAY_LIMIT = 20;
+export const TRAY_LIMIT = 5;
 
 type Store = { getItem(k: string): string | null; setItem(k: string, v: string): void };
 const store = (): Store | null => (typeof sessionStorage === "undefined" ? null : sessionStorage);
@@ -36,7 +42,7 @@ export function clearSession(s: Store | null = store()) { write([], s); }
 /** Sum of ungraded prices; unmatched cards add nothing. */
 export const sessionTotal = (list: SessionCheck[]) => list.reduce((t, i) => t + (i.price ?? 0), 0);
 
-/** Last 20 checks of this session, highest value first; unmatched (no price) last. */
+/** Last five checks of this session, highest value first; unmatched (no price) last. */
 export function sessionTray(list: SessionCheck[]): SessionCheck[] {
   return [...list].sort((a, b) => b.at - a.at).slice(0, TRAY_LIMIT)
     .sort((a, b) => (b.price ?? -1) - (a.price ?? -1));

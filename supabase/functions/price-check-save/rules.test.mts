@@ -9,11 +9,14 @@ test("ungraded price fills both estimates", () => {
   assert.equal(r.analysis_depth, "price_only"); assert.equal(r.scan_purpose, "collection");
 });
 
-test("Price Check and Insights allow front-only saves, collection still needs a back", () => {
-  assert.equal(savePhotoError("u", undefined, true), null);
+test("only an explicit Insights save allows front-only card creation", () => {
+  assert.equal(savePhotoError("u", undefined, true, "insight"), null);
+  assert.equal(savePhotoError("u", undefined, true, "collection"), "needsBack");
+  assert.equal(savePhotoError("u", undefined, true), "needsBack");
+  assert.equal(savePhotoError("u", undefined, false, "insight"), "needsBack");
   assert.equal(savePhotoError("u"), "needsBack");
   assert.equal(savePhotoError("u", "u/back.jpg"), null);
-  assert.equal(savePhotoError("u", "someone-else/back.jpg", true), "invalidBack");
+  assert.equal(savePhotoError("u", "someone-else/back.jpg", true, "insight"), "invalidBack");
 });
 
 test("no ungraded price leaves estimates null", () => {

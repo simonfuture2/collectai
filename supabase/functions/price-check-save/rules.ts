@@ -7,8 +7,14 @@ export type SavedCandidate = {
 const parallelOf = (name: string) => name.match(/\[([^\]]+)\]/)?.[1] ?? null;
 const cleanName = (name: string) => name.replace(/\[[^\]]*\]/g, "").replace(/#\s*[\w-]+/, "").replace(/\s+/g, " ").trim();
 
-export function savePhotoError(userId: string, backImagePath?: string, frontOnly = false): "needsBack" | "invalidBack" | null {
-  if (!backImagePath) return frontOnly ? null : "needsBack";
+export function savePhotoError(
+  userId: string,
+  backImagePath?: string,
+  frontOnly = false,
+  scanPurpose: "collection" | "insight" = "collection",
+): "needsBack" | "invalidBack" | null {
+  const insightFrontOnly = frontOnly && scanPurpose === "insight";
+  if (!backImagePath) return insightFrontOnly ? null : "needsBack";
   return backImagePath.startsWith(`${userId}/`) && !backImagePath.includes("..") ? null : "invalidBack";
 }
 

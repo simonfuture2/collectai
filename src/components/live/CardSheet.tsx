@@ -22,6 +22,7 @@ export default function CardSheet({ tile, mode, onClose, onSelect, onSave, onFul
   const finishUnknown = !!tile && !tile.printed?.variant;
   const numberText = (o: typeof anchor) => o ? `${o.number ?? ""}${tile?.printed?.collector_number && tile?.printed?.set_total && anchor && samePrinting(o, anchor) ? "/" + tile.printed.set_total : ""}` : "";
   const saved = !!tile?.savedCardId;
+  const awaitingCollectionFlow = mode === "price";
   const saveLabel = mode === "insight" ? "Save to Insights – free" : "Add to collection – free";
   const name = c?.name.replace(/\[[^\]]*\]/g, "").replace(/#\s*\S+/g, "").replace(/\s+/g, " ").trim();
   const flag = flagFor(tile?.language);
@@ -102,13 +103,15 @@ export default function CardSheet({ tile, mode, onClose, onSelect, onSave, onFul
 
               <div className="mt-5 space-y-2">
                 {c && (
-                  <Button className="w-full gradient-primary" disabled={saved || busy !== null} onClick={onSave}>
+                  <Button className="w-full gradient-primary" disabled={saved || busy !== null || awaitingCollectionFlow} onClick={onSave}
+                    title={awaitingCollectionFlow ? "Available with the new Add to Collection screen" : undefined}>
                     {busy === "save" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : mode === "insight" ? <BookmarkPlus className="mr-2 h-4 w-4" /> : <Plus className="mr-2 h-4 w-4" />}
                     {saved ? "Saved" : saveLabel}
                   </Button>
                 )}
                 {c && mode !== "insight" && (
-                  <Button variant="outline" className="w-full" disabled={busy !== null} onClick={onFull}>
+                  <Button variant="outline" className="w-full" disabled={busy !== null || awaitingCollectionFlow} onClick={onFull}
+                    title={awaitingCollectionFlow ? "Full analysis starts after the new Add to Collection flow saves both photos" : undefined}>
                     {busy === "full" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}Full analysis · {cost}
                   </Button>
                 )}
