@@ -12,11 +12,11 @@ test("beam follows the card's perspective, not a flat screen line", () => {
   assert.deepEqual(beamLine(tilted, 1), [tilted[3], tilted[2]]);
 });
 
-test("one steady down-and-up pass takes 900 ms", () => {
-  assert.equal(FX.BEAM_PASS_MS, 900);
-  assert.equal(pingPong(0, 900), 0);
-  assert.equal(pingPong(450, 900), 1);
-  assert.equal(pingPong(900, 900), 0);
+test("one post-capture down-and-up pass takes 500 ms", () => {
+  assert.equal(FX.BEAM_PASS_CHECKING_MS, 500);
+  assert.equal(pingPong(0, 500), 0);
+  assert.equal(pingPong(250, 500), 1);
+  assert.equal(pingPong(500, 500), 0);
 });
 
 test("running lights travel clockwise from the top-left corner", () => {

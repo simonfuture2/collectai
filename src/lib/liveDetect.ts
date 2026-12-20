@@ -14,10 +14,6 @@ export const LIVE = {
   CLOSER_BELOW: 0.25,        // found but smaller than this → "Move closer"
   EMA_ALPHA: 0.45,           // corner smoothing (higher = follows faster)
   LOST_AFTER_MS: 300,
-  STEADY_MS: 600,            // low motion this long → auto-capture
-  MOTION_MAX: 0.012,         // avg corner move per frame, as a fraction of frame width
-  SHARPNESS_MIN: 60,         // Laplacian variance inside the card
-  FALLBACK_DIFF_MAX: 6,      // fallback mode: mean abs pixel diff between frames
   SLOW_FRAME_MS: 150,        // slower than this (median) → fixed guides
   SLOW_SAMPLE: 15,
   CANNY_LOW: 50,
@@ -30,9 +26,6 @@ export const LIVE = {
   ERROR_PAUSE_MS: 2_000,
   RESULT_MS: 1_200,         // show "Found – name" this long
   LEAVE_MS: 400,            // no card this long ends the cooldown
-  IDLE_HINT_MS: 4_000,      // auto on, no card this long → hint
-  SHARP_GRACE_MS: 1_800,    // still this long but never "sharp" → capture anyway
-  GUIDE_COVERAGE_W: 0.62,    // fallback guide width as fraction of the view width
 } as const;
 
 export type Pt = { x: number; y: number };
@@ -87,21 +80,13 @@ export function scanState(i: { found: boolean; coverage: number; capturing: bool
   return "steady";
 }
 
-/** Steadiness bookkeeping: returns the new steady-since timestamp (or null) and whether to fire. */
-export function steadyStep(since: number | null, now: number, still: boolean, sharp: boolean) {
-  // Sharpness alone never blocks forever: a card held still for SHARP_GRACE_MS fires anyway.
-  if (!still) return { since: null as number | null, fire: false, progress: 0 };
-  const s = since ?? now;
-  const need = sharp ? LIVE.STEADY_MS : LIVE.SHARP_GRACE_MS;
-  const progress = Math.min(1, (now - s) / need);
-  return { since: s, fire: now - s >= need, progress };
-}
+export const FALLBACK_HINT = "Line the card up in the box, then tap the button.";
 
 export const PILL: Record<ScanState, string> = {
-  searching: "Point at a card",
+  searching: "Put the card inside the box",
   closer: "Move closer",
-  steady: "Hold steady…",
-  capturing: "Checking price…",
+  steady: "Hold still",
+  capturing: "Checking price...",
 };
 
 /* ------------------------------ scanner phases ------------------------------ */
@@ -120,10 +105,6 @@ export function cooldownDone(i: { now: number; lastSeen: number; hashDist: numbe
 /** Live (not capturing) phase from detection results. */
 export const trackPhase = (found: boolean, coverage: number): ScanPhase =>
   !found ? "searching" : coverage < LIVE.CLOSER_BELOW ? "tracking" : "steady";
-
-/** Whether auto mode should show the idle hint. */
-export const showIdleHint = (auto: boolean, phase: ScanPhase, now: number, lastCardAt: number, since: number) =>
-  auto && phase === "searching" && now - Math.max(lastCardAt, since) >= LIVE.IDLE_HINT_MS;
 
 /* ------------------------------ duplicate guard ------------------------------ */
 /** 64-bit difference hash from a 9×8 grayscale grid (row-major, 72 values). Hex string. */
@@ -178,7 +159,7 @@ export const flagFor = (lang: string | null | undefined) =>
 
 /** Plain-words pill message for a failed price check. */
 export function errorPill(status: number | null): { text: string; hardPause: boolean } {
-  if (status === 429) return { text: "You've hit 100 scans this hour – tap play to resume later", hardPause: true };
+  if (status === 429) return { text: "You've hit 100 scans this hour – try again later", hardPause: true };
   if (status === 422) return { text: "Couldn't read that card – try less glare", hardPause: false };
   return { text: "Busy – trying again", hardPause: false };
 }

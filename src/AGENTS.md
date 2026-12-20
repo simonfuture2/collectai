@@ -1,0 +1,2 @@
+- Scanner search pages: src/lib/scannerPages.ts; routes/FAQ map over SCANNER_PAGES.
+- Public nav/footer links: only src/lib/siteNav.ts; pages use PublicHeader.

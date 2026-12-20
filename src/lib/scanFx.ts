@@ -8,11 +8,8 @@ export type SQuad = [P, P, P, P]; // tl, tr, br, bl (screen px)
 
 export const FX = {
   SEARCH_BREATHE_MS: 1600,
-  SEARCH_SWEEP_MS: 2400,
-  RUN_MS: 1400,
   RUN_MS_CHECKING: 700,
   DASH_FRAC: 0.12,
-  BEAM_PASS_MS: 900,       // one down-and-up pass while steady
   BEAM_PASS_CHECKING_MS: 500,
   BEAM_CORE: 3,
   BEAM_SOFT: 40,
@@ -65,7 +62,7 @@ export const quadArea = (q: SQuad) => Math.abs(q.reduce((s, p, i) => s + p.x * q
 export type FxColors = { gold: string; ok: string; err: string; fg: string; azure: string };
 export type FxInput = {
   q: SQuad; guide: boolean; phase: ScanPhase; phaseAge: number; now: number;
-  steady: number; resultAge: number | null; insight: boolean; reduced: boolean; colors: FxColors;
+  resultAge: number | null; insight: boolean; reduced: boolean; colors: FxColors;
   /** hsl() builder with alpha, e.g. a("--primary", 0.5) */
   a: (token: keyof FxColors, alpha: number) => string;
 };
@@ -138,17 +135,11 @@ export function drawScanFx(ctx: CanvasRenderingContext2D, f: FxInput) {
     if (phase === "result" || phase === "cooldown") return;
   }
 
-  // Searching: breathing guide corners + faint slow beam (no beam with reduced motion).
+  // Searching: neutral breathing guide corners. Laser effects start only after a capture.
   if (phase === "searching" || phase === "idle" || phase === "cooldown" || (phase === "error" && reduced)) {
     const br = reduced ? 0.6 : 0.4 + 0.4 * (0.5 - 0.5 * Math.cos((now / FX.SEARCH_BREATHE_MS) * Math.PI * 2));
     ctx.save();
     ctx.strokeStyle = phase === "error" ? f.a("err", 0.8) : f.a("fg", br); ctx.lineWidth = 3; corners(ctx, q, 26);
-    if (!reduced && phase === "searching") {
-      ctx.save(); path(ctx, q); ctx.clip();
-      ctx.globalCompositeOperation = "lighter";
-      beam(ctx, q, pingPong(now, FX.SEARCH_SWEEP_MS * 2), al => f.a("fg", al * 0.25), 1, 14);
-      ctx.restore();
-    }
     ctx.restore();
     return;
   }
@@ -160,29 +151,26 @@ export function drawScanFx(ctx: CanvasRenderingContext2D, f: FxInput) {
 
   const checking = phase === "checking" || phase === "capturing";
 
-  // Tracking: white outline + gold running lights.
-  if (phase === "tracking") {
+  // Detection is hint-only: a neutral outline, never the capture colour or laser.
+  if (phase === "tracking" || phase === "steady") {
     ctx.save();
     ctx.strokeStyle = f.a("fg", 0.7); ctx.lineWidth = 2; path(ctx, q); ctx.stroke();
-    if (!reduced) { ctx.globalCompositeOperation = "lighter"; runningLights(ctx, q, now, FX.RUN_MS, 2, col(tint)); }
     ctx.lineWidth = 4; ctx.strokeStyle = f.a("fg", 0.9); corners(ctx, q, 22);
     ctx.restore();
     return;
   }
 
-  // Steady / capturing / checking.
+  // Capturing / checking after a deliberate shutter tap.
   ctx.save();
   ctx.strokeStyle = f.a(tint, 1); ctx.lineWidth = 3; ctx.shadowColor = f.a(tint, 1); ctx.shadowBlur = 18;
   path(ctx, q); ctx.stroke(); ctx.shadowBlur = 0;
 
   if (reduced) {
-    // Static outline + progress fill along the bottom edge.
-    const prog = checking ? 1 : f.steady;
-    ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(q[3].x, q[3].y); const e = lerpP(q[3], q[2], prog); ctx.lineTo(e.x, e.y); ctx.stroke();
+    ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(q[3].x, q[3].y); ctx.lineTo(q[2].x, q[2].y); ctx.stroke();
   } else {
     ctx.save(); path(ctx, q); ctx.clip();
     ctx.globalCompositeOperation = "lighter";
-    const pass = checking ? FX.BEAM_PASS_CHECKING_MS : FX.BEAM_PASS_MS;
+    const pass = FX.BEAM_PASS_CHECKING_MS;
     const t = pingPong(now, pass);
     // Scan-line grid over the area the beam has just passed, fading behind it.
     if (quadArea(q) >= FX.GRID_MIN_AREA) {
@@ -211,6 +199,6 @@ export function drawScanFx(ctx: CanvasRenderingContext2D, f: FxInput) {
     ctx.restore();
     if (checking) { ctx.globalCompositeOperation = "lighter"; runningLights(ctx, q, now, FX.RUN_MS_CHECKING, 4, col(tint)); ctx.globalCompositeOperation = "source-over"; }
   }
-  ctx.strokeStyle = f.a(tint, 1); ctx.lineWidth = 5; corners(ctx, q, 22 + 10 * (checking ? 1 : f.steady));
+  ctx.strokeStyle = f.a(tint, 1); ctx.lineWidth = 5; corners(ctx, q, 32);
   ctx.restore();
 }

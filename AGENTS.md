@@ -12,7 +12,7 @@
 - Every PriceCharting price shown in the UI uses src/components/PriceChartingAttribution.tsx (logo slot lives there); purging PriceCharting data goes only through the admin-checked admin_purge_pricecharting() database function — keeps licensing attribution and removal in one place each.
 - Price Check Lab scoring and go/no-go rules live in src/lib/priceCheckLab.ts with tests; lab runs pass lab:true so price-check/identify-card skip limits, credits and accuracy logging only after a server-side is_admin check.
 - Photo reading (_shared/gemini.ts): direct Google key first (6 s timeout), Lovable AI Gateway fallback on any failure.
-- Live camera scanning (/scan/live) keeps thresholds, pure helpers and phase-transition rules in src/lib/liveDetect.ts with tests, and runs one state machine in src/hooks/use-live-scanner.ts whose frame loop reads only refs (avoids stale closures); OpenCV is lazy-loaded on that page only and the main Scan buttons route through src/lib/scanEntry.ts so desktops keep the upload page.
+- Live camera scanning (/scan/live) is shutter-only—detection supplies hints/outlines but never captures—to prevent unintended scans; thresholds, pure helpers and phase rules stay in src/lib/liveDetect.ts with tests, one state machine in src/hooks/use-live-scanner.ts reads refs in its frame loop, OpenCV stays lazy-loaded on that page, and src/lib/scanEntry.ts keeps desktop upload routing.
 - Funnel events go only through trackAgentEvent → agent-track (organic visitors tracked as ref "direct", anonymous events rate-limited per anon_id and IP); funnel maths live in src/lib/funnel.ts with tests and counts come from the admin-checked agent_event_funnel() function.
 - Android-only UI differences (no Stripe purchases, no marketplace/wallets) go through isAndroidApp() in src/lib/platform.ts; raise android versionCode by 1 for every Play upload.
 - agent_leads is the single lead table (old leads/lead_activities are read-only history) and every outreach sender must skip addresses in email_suppressions via suppress_email()/suppressedSet(); one list and one stop-list keep people from being emailed twice or after opting out.
@@ -25,12 +25,10 @@
 - Deliverability thresholds (inbox bounce/complaint pause, broadcast spam pause, cold-domain rule) live in supabase/functions/_shared/deliverability.ts with tests (re-exported by src/lib/deliverability.ts); deliverability_enforce_inbox() mirrors the inbox rule in SQL and all bounce/complaint events land in email_events so every pause decision reads one log.
 - Connected cold Gmail inboxes send via gmail-cold-send (claims with agent_claim_approved_emails, rows for unconnected inboxes go back to n8n) and are read by gmail-inbox-scan; bounce/auto-reply parsing lives in supabase/functions/_shared/gmailRules.ts with tests, and each sending_accounts row names its connection secret so more inboxes are just new rows.
 - Webinar: guide "webinar_grading"; video URL only in src/lib/webinar.ts.
-- Photo rules per scan type (price = front only; collection/insight/grading = front and back) live in src/lib/scanPhotos.ts with tests; price-check-save and reanalyze-card (hasBothSides) enforce them server-side; cards.back_image_url holds the back path.
+- Photo rules per scan type (price = front only; collection/insight/grading = front and back, except live Price Check/Insights saves = front only) live in src/lib/scanPhotos.ts with tests; price-check-save requires a back unless frontOnly is set and reanalyze-card (hasBothSides) enforces full-analysis photos; cards.back_image_url holds the back path.
 - Weekly blog (blog-weekly): pricecharting_catalog only; _shared/blogRules.ts; AI writes title/intro only.
 - Sale news (blog-sales-watch): only non-PriceCharting posts; facts must appear in cited source (_shared/saleNewsRules.ts, tests). Admin link/caption posts use the same function and checks.
 - Touch collection capture: scan/CollectionCapture.tsx + lib/captureFlow.ts; pickBackPhoto attaches its input to the page (iPhone).
 
 - Auth email links use authRedirectBase() (src/lib/authRedirect.ts): the Android origin isn't an allowed redirect.
-- Scanner search pages: src/lib/scannerPages.ts; routes/FAQ map over SCANNER_PAGES.
 - Shop beta: _shared/betaShopOffer.ts; grants only via beta_shop_claim().
-- Public nav/footer links: only src/lib/siteNav.ts; pages use PublicHeader.

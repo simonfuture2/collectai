@@ -7,7 +7,7 @@ import { FX, drawScanFx, lerpQuad, type FxColors, type SQuad } from "@/lib/scanF
 import { Capacitor } from "@capacitor/core";
 import { Haptics, ImpactStyle } from "@capacitor/haptics";
 import {
-  X, ChevronDown, HelpCircle, Pause, Play, Zap, ZapOff, Volume2, VolumeX, ImageIcon, ArrowRight, Camera, Loader2, Check,
+  X, ChevronDown, HelpCircle, Zap, ZapOff, Volume2, VolumeX, ImageIcon, ArrowRight, Camera, Loader2, Check,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useCredits } from "@/hooks/use-credits";
@@ -16,8 +16,8 @@ import { useToast } from "@/hooks/use-toast";
 import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
 import { Button } from "@/components/ui/button";
 import {
-  LIVE, GAMES, LANGUAGES, PILL, categoryFor, canvasHash, cropCard, detectCard, emaQuad, errorPill,
-  laplacianVariance, loadOpenCV, cooldownDone, trackPhase, showIdleHint, loopPaused, hamming, meanAbsDiff, nextLanguage, quadMotion, scanState, steadyStep, toGray, warpCard,
+  LIVE, GAMES, LANGUAGES, PILL, FALLBACK_HINT, categoryFor, canvasHash, cropCard, detectCard, emaQuad, errorPill,
+  loadOpenCV, cooldownDone, trackPhase, loopPaused, hamming, nextLanguage, quadMotion, warpCard,
   type LangId, type Quad, type ScanState,
 } from "@/lib/liveDetect";
 import { addToSession, clearSession, patchSession, readSession, removeFromSession, updateSessionPick } from "@/lib/priceSession";
@@ -69,11 +69,10 @@ export default function LiveScan() {
   const [sound, setSound] = useState(() => ls(LS.sound, "1") === "1");
   const [mode, setMode] = useState<ScanMode>(() => (readShopMode() ? "insight" : ls(LS.mode, "price")) as ScanMode);
   const sc = useLiveScanner();
-  const auto = sc.auto;
   const location = useLocation();
   const debugOn = new URLSearchParams(location.search).get("debug") === "1";
   const [videoReady, setVideoReady] = useState(false);
-  const [hardPaused, setHardPaused] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [scanKind, setScanKind] = useState<"card" | "barcode">("card");
 
   const [tiles, setTiles] = useState<LiveTile[]>([]);
@@ -93,8 +92,6 @@ export default function LiveScan() {
   const rawQuadRef = useRef<Quad | null>(null);
   const lastSeenRef = useRef(0);
   const firstSeenRef = useRef(0);
-  const steadyRef = useRef<number | null>(null);
-  const prevGrayRef = useRef<Uint8Array | null>(null);
   const busyRef = useRef(false);
   const capturingRef = useRef(false);
   const pausedUntilRef = useRef(0);
@@ -106,8 +103,8 @@ export default function LiveScan() {
   const [awaitingBack, setAwaitingBack] = useState<string | null>(null);
   const tilesRef = useRef<LiveTile[]>([]);
   tilesRef.current = tiles;
-  const settingsRef = useRef({ lang, game, auto, hardPaused, scanKind, mode });
-  settingsRef.current = { lang, game, auto, hardPaused, scanKind, mode };
+  const settingsRef = useRef({ lang, game, scanKind, mode });
+  settingsRef.current = { lang, game, scanKind, mode };
   blockedRef.current = !!openId || reviewOpen || helpOpen || gameOpen || modeOpen || perm !== "live";
 
   /* ------------------------------ auth + device ------------------------------ */
@@ -241,10 +238,10 @@ export default function LiveScan() {
   /* ------------------------------ capture → price-check ------------------------------ */
   const sendCard = useCallback(async (card: HTMLCanvasElement, skipDup = false) => {
     if (!userId || busyRef.current) return;
-    // Collection / insight: the shot right after a front is the back of that card.
+    // Collection: the deliberate shot right after a front is the back of that card.
     const backFor = awaitingBackRef.current;
-    if (backFor && settingsRef.current.mode !== "price") {
-      busyRef.current = true; capturingRef.current = true;
+    if (backFor && settingsRef.current.mode === "collection") {
+      busyRef.current = true; setBusy(true); capturingRef.current = true;
       try {
         const b: Blob | null = await new Promise(res => card.toBlob(res, "image/jpeg", LIVE.JPEG_QUALITY));
         if (!b) throw new Error("no image");
@@ -257,8 +254,8 @@ export default function LiveScan() {
       } catch {
         setPill({ state: "searching", text: "Couldn't save the back – try again", progress: 0, error: true });
       } finally {
-        busyRef.current = false; capturingRef.current = false;
-        steadyRef.current = null; firstSeenRef.current = 0;
+        busyRef.current = false; setBusy(false); capturingRef.current = false;
+        firstSeenRef.current = 0;
         sc.resultUntil.current = performance.now() + LIVE.RESULT_MS;
         sc.setPhase("result");
       }
@@ -266,14 +263,14 @@ export default function LiveScan() {
     }
     const hash = canvasHash(card);
     void skipDup; // the cooldown (not this function) decides whether a card is new
-    busyRef.current = true;
+    busyRef.current = true; setBusy(true);
     sc.setPhase("capturing");
     if (Capacitor.isNativePlatform()) Haptics.impact({ style: ImpactStyle.Medium }).catch(() => {}); else navigator.vibrate?.(8);
     capturingRef.current = true; pulseRef.current = performance.now();
     const seenAt = firstSeenRef.current || performance.now();
     const tempId = `tmp-${Date.now()}`;
     const blob: Blob | null = await new Promise(r => card.toBlob(r, "image/jpeg", LIVE.JPEG_QUALITY));
-    if (!blob) { busyRef.current = false; capturingRef.current = false; return; }
+    if (!blob) { busyRef.current = false; setBusy(false); capturingRef.current = false; return; }
     const preview = URL.createObjectURL(blob);
     setTiles(prev => [{ id: tempId, kind: "card", status: "checking", preview, imagePath: null, candidates: [], selectedId: null, language: null, savedCardId: null, at: Date.now() }, ...prev]);
     setPill({ state: "capturing", text: PILL.capturing, progress: 1 });
@@ -310,7 +307,7 @@ export default function LiveScan() {
       const ms = Math.round(performance.now() - seenAt);
       setMetrics(m => ({ ...m, lastMs: ms }));
       console.log(`[live] card→price ${ms}ms server=${data.latencyMs}ms match=${sel?.name ?? "none"}`);
-      if (settingsRef.current.mode !== "price" && data.priceCheckId) {
+      if (settingsRef.current.mode === "collection" && data.priceCheckId) {
         awaitingBackRef.current = id; setAwaitingBack(id);
         setPill({ state: "capturing", text: sel ? `Found – ${sel.name}. Flip it – scan the back` : "Flip it – scan the back", progress: 0 });
       } else
@@ -321,16 +318,15 @@ export default function LiveScan() {
       const status = (e as { status?: number | null }).status ?? null;
       setTiles(prev => prev.filter(t => t.id !== tempId));
       URL.revokeObjectURL(preview);
-      const { text, hardPause } = errorPill(status);
+      const { text } = errorPill(status);
       console.warn("[live] price-check failed", status, (e as Error).message);
       setPill({ state: "searching", text, progress: 0, error: true });
-      if (hardPause) { setHardPaused(true); sc.setAuto(false, false); }
       lastHashRef.current = hash;
       sc.resultUntil.current = performance.now() + LIVE.ERROR_PAUSE_MS;
       sc.setPhase("error");
     } finally {
-      busyRef.current = false; capturingRef.current = false;
-      steadyRef.current = null; firstSeenRef.current = 0;
+      busyRef.current = false; setBusy(false); capturingRef.current = false;
+      firstSeenRef.current = 0;
     }
   }, [userId, feedback]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -358,12 +354,14 @@ export default function LiveScan() {
     if (!v?.videoWidth || !root) return null;
     const cw = root.clientWidth, ch = root.clientHeight, vw = v.videoWidth, vh = v.videoHeight;
     const s = Math.max(cw / vw, ch / vh), ox = (cw - vw * s) / 2, oy = (ch - vh * s) / 2;
-    const gw = cw * LIVE.GUIDE_COVERAGE_W, gh = Math.min(gw * 88 / 63, ch * 0.5);
-    const gw2 = gh * 63 / 88;
+    // Reserve 68 px on each side so the centred guide never runs under the right controls.
+    const targetHeight = ch * (cw > ch ? 0.70 : 0.60);
+    const gw = Math.min(targetHeight * 63 / 88, Math.max(80, cw - 136));
+    const gh = gw * 88 / 63;
     const cx = cw / 2, cy = ch * 0.4;
     const k = LIVE.FRAME_WIDTH / vw;
     const toF = (x: number, y: number) => ({ x: ((x - ox) / s) * k, y: ((y - oy) / s) * k });
-    return [toF(cx - gw2 / 2, cy - gh / 2), toF(cx + gw2 / 2, cy - gh / 2), toF(cx + gw2 / 2, cy + gh / 2), toF(cx - gw2 / 2, cy + gh / 2)];
+    return [toF(cx - gw / 2, cy - gh / 2), toF(cx + gw / 2, cy - gh / 2), toF(cx + gw / 2, cy + gh / 2), toF(cx - gw / 2, cy + gh / 2)];
   }, []);
 
   const captureNow = useCallback((q: Quad | null) => {
@@ -377,7 +375,7 @@ export default function LiveScan() {
   }, [sendCard]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ------------------------------ frame loop ------------------------------ */
-  // One loop, started when the video is playing. It reads phase, auto and in-flight state from refs only.
+  // One hint-only loop. It never captures; only the shutter calls captureNow.
   const cooldownHashTick = useRef(0);
   useEffect(() => {
     if (perm !== "live" || scanKind !== "card" || !videoReady) return;
@@ -397,7 +395,7 @@ export default function LiveScan() {
       const ctx = frame.getContext("2d", { willReadFrequently: true })!;
       ctx.drawImage(v, 0, 0, FW, FH);
       const useCv = cvRef.current && cvStateRef.current === "ready" && !slowRef.current;
-      let found = false, coverage = 0, still = false, sharp = false, sharpness = 0, motion = 0, realCard = false;
+      let found = false, coverage = 0, sharpness = 0, motion = 0, realCard = false;
 
       if (useCv) {
         const t0 = performance.now();
@@ -420,28 +418,15 @@ export default function LiveScan() {
           lastSeenRef.current = now; realCard = true;
           found = true; coverage = det.coverage * visibleShare(v, FW, FH);
           sharpness = det.sharpness;
-          still = motion < LIVE.MOTION_MAX; sharp = det.sharpness >= LIVE.SHARPNESS_MIN;
         } else if (now - lastSeenRef.current > LIVE.LOST_AFTER_MS) {
           quadRef.current = null; rawQuadRef.current = null;
         } else if (quadRef.current) { found = true; coverage = 0.3; }
       } else {
-        // Fixed guides (outline engine loading, failed or too slow): steadiness from frame difference.
-        const t0 = performance.now();
-        const gray = toGray(ctx.getImageData(0, 0, FW, FH).data);
-        motion = meanAbsDiff(prevGrayRef.current, gray);
-        still = motion < LIVE.FALLBACK_DIFF_MAX;
-        sharpness = laplacianVariance(gray, FW, FH);
-        sharp = sharpness >= LIVE.SHARPNESS_MIN * 0.5;
-        prevGrayRef.current = gray;
+        // Fixed guides while OpenCV is loading, unavailable or too slow. No frame can fire a capture.
         quadRef.current = guideQuad();
-        dbg.detMs = Math.round(performance.now() - t0);
-        // Guides can't tell "no card"; a still, detailed frame counts as a card in view.
-        realCard = sharp;
-        if (realCard) lastSeenRef.current = now;
-        found = true; coverage = 0.4;
-        if (!firstSeenRef.current) firstSeenRef.current = now;
+        rawQuadRef.current = null;
+        dbg.detMs = 0;
       }
-      if (realCard) sc.lastCardAt.current = now;
       dbg.found = realCard; dbg.area = Math.round(coverage * 100); dbg.sharpness = Math.round(sharpness);
       dbg.motion = Math.round(motion * 1000) / 1000;
 
@@ -461,34 +446,26 @@ export default function LiveScan() {
         dbg.cooldownMs = 0;
         if (why) {
           if (why === "left") lastHashRef.current = null;
-          steadyRef.current = null; firstSeenRef.current = realCard ? now : 0;
+          firstSeenRef.current = realCard ? now : 0;
           sc.setPhase("searching");
           setPill({ state: "searching", text: PILL.searching, progress: 0 });
         }
         return;
       }
 
-      const s = settingsRef.current;
-      const autoOn = sc.autoRef.current && !s.hardPaused;
-      const next = trackPhase(found, coverage);
-      if (next === "steady") {
-        const step = steadyStep(steadyRef.current, now, still, sharp);
-        steadyRef.current = step.since;
-        dbg.steadyMs = step.since ? Math.round(now - step.since) : 0;
-        sc.setPhase("steady");
-        setPill({ state: "steady", text: autoOn ? PILL.steady : "Tap the button to scan", progress: autoOn ? step.progress : 0 });
-        if (step.fire && autoOn && !busyRef.current) captureNow(quadRef.current);
-      } else {
-        steadyRef.current = null; dbg.steadyMs = 0;
-        sc.setPhase(next);
-        const st: ScanState = next === "tracking" ? "closer" : "searching";
-        const hint = showIdleHint(autoOn, next, now, sc.lastCardAt.current, sc.phaseSince.current);
-        const text = hint ? "Point at a card – it scans automatically" : PILL[st];
-        setPill(p => (p.state === st && p.text === text && !p.error ? p : { state: st, text, progress: 0 }));
+      if (!useCv) {
+        sc.setPhase("searching");
+        setPill(p => p.text === FALLBACK_HINT && !p.error ? p : { state: "searching", text: FALLBACK_HINT, progress: 0 });
+        return;
       }
+      const next = trackPhase(found, coverage);
+      sc.setPhase(next);
+      const st: ScanState = next === "tracking" ? "closer" : next === "steady" ? "steady" : "searching";
+      const text = PILL[st];
+      setPill(p => (p.state === st && p.text === text && !p.error ? p : { state: st, text, progress: 0 }));
     }, LIVE.FRAME_INTERVAL_MS);
     return () => clearInterval(id);
-  }, [perm, scanKind, videoReady, captureNow, guideQuad]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [perm, scanKind, videoReady, guideQuad]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ------------------------------ overlay drawing (laser-scan effects) ------------------------------ */
   // Own requestAnimationFrame loop (up to 60 fps), separate from the ~10 fps detection loop.
@@ -536,7 +513,6 @@ export default function LiveScan() {
       fx.lastPhase = phase;
       drawScanFx(ctx, {
         q, guide, phase, phaseAge: now - sc.phaseSince.current, now,
-        steady: Math.min(1, sc.debugRef.current.steadyMs / LIVE.STEADY_MS),
         resultAge: fx.resultAt != null ? now - fx.resultAt : null,
         insight: settingsRef.current.mode === "insight",
         reduced: !!reducedMq?.matches || !fxOnRef.current,
@@ -556,7 +532,7 @@ export default function LiveScan() {
   /* ------------------------------ barcode mode ------------------------------ */
   const lookupBarcode = useCallback(async (upc: string) => {
     if (upc === lastUpcRef.current || busyRef.current) return;
-    lastUpcRef.current = upc; busyRef.current = true;
+    lastUpcRef.current = upc; busyRef.current = true; setBusy(true);
     const tempId = `tmp-${Date.now()}`;
     setTiles(prev => [{ id: tempId, kind: "sealed", status: "checking", preview: null, imagePath: null, candidates: [], selectedId: null, language: null, savedCardId: null, at: Date.now() }, ...prev]);
     setPill({ state: "capturing", text: "Looking up barcode…", progress: 1 });
@@ -578,7 +554,7 @@ export default function LiveScan() {
       setTiles(prev => prev.filter(t => t.id !== tempId));
       setPill({ state: "searching", text: "Busy – trying again", progress: 0, error: true });
       lastUpcRef.current = null;
-    } finally { busyRef.current = false; }
+    } finally { busyRef.current = false; setBusy(false); }
   }, [feedback]);
 
   useEffect(() => {
@@ -665,14 +641,14 @@ export default function LiveScan() {
   };
 
   const saveOne = useCallback(async (id: string): Promise<string> => {
-    const purpose = settingsRef.current.mode === "insight" ? "insight" : "collection";
+    const currentMode = settingsRef.current.mode;
+    const purpose = currentMode === "insight" ? "insight" : "collection";
     const backImagePath = tilesRef.current.find(t => t.id === id)?.backPath;
-    if (!backImagePath) {
-      // Ask for the back in the camera, then save.
+    if (currentMode === "collection" && !backImagePath) {
       awaitingBackRef.current = id; setAwaitingBack(id);
-      throw new Error("Scan the back of this card first – flip it and hold it in the frame.");
+      throw new Error("Scan the back of this card first – flip it and tap the button.");
     }
-    const { data, error } = await supabase.functions.invoke("price-check-save", { body: { priceCheckId: id, scanPurpose: purpose, backImagePath } });
+    const { data, error } = await supabase.functions.invoke("price-check-save", { body: { priceCheckId: id, scanPurpose: purpose, backImagePath, frontOnly: currentMode !== "collection" } });
     let cardId: string | undefined = data?.cardId;
     if (error) { const { body } = await statusOf(error); cardId = body?.cardId; }
     if (!cardId) throw new Error(data?.error || "Could not save");
@@ -758,16 +734,9 @@ export default function LiveScan() {
     captureNow(quadRef.current ?? guideQuad());
   };
 
-  const toggleAuto = () => {
-    if (hardPaused) { setHardPaused(false); pausedUntilRef.current = 0; }
-    const on = sc.toggleAuto();
-    if (on) { steadyRef.current = null; setPill({ state: "searching", text: PILL.searching, progress: 0 }); }
-  };
-
   const langMeta = LANGUAGES.find(l => l.id === lang) ?? LANGUAGES[0];
   const gameMeta = GAMES.find(g => g.id === game) ?? GAMES[0];
   const done = tiles.filter(t => t.status !== "checking");
-  const playing = auto && !hardPaused;
   const d = sc.debug;
 
   /* ------------------------------ render ------------------------------ */
@@ -785,7 +754,7 @@ export default function LiveScan() {
         <button type="button" aria-label="Close scanner" onClick={close} className="cam-glass rounded-full p-2"><X className="h-5 w-5" /></button>
       </div>
 
-      {awaitingBack && mode !== "price" && (
+      {awaitingBack && mode === "collection" && (
         <div role="status" className="absolute inset-x-4 top-16 z-20 flex items-center justify-between gap-3 rounded-2xl cam-glass px-4 py-2 text-sm" style={{ marginTop: "env(safe-area-inset-top)" }}>
           <span className="font-medium">Flip the card – scan the back to add it</span>
           <button type="button" className="underline" onClick={() => { awaitingBackRef.current = null; setAwaitingBack(null); }}>Skip</button>
@@ -793,19 +762,13 @@ export default function LiveScan() {
       )}
       {isAdmin && debugOn && (
         <div data-testid="live-debug" className="absolute left-3 top-14 z-10 rounded-md cam-glass px-2 py-1 font-mono text-[10px] leading-tight" style={{ marginTop: "env(safe-area-inset-top)" }}>
-          <div>auto {playing ? "ON" : "off"}{hardPaused ? " (limit)" : ""} · state {sc.phase}</div>
+          <div>manual shutter · state {sc.phase}</div>
           <div>fps {d.fps} · det {d.detMs}ms · {cvState === "ready" && !slowRef.current ? "opencv" : cvState === "loading" ? "guides (cv loading)" : "guides"}</div>
           <div>card {d.found ? "yes" : "no"} {d.area}% · sharp {d.sharpness} · motion {d.motion}</div>
-          <div>steady {d.steadyMs}ms · inflight {busyRef.current ? "yes" : "no"} · dHash {d.hashDist ?? "–"} · cool {d.cooldownMs}ms</div>
+          <div>inflight {busyRef.current ? "yes" : "no"} · dHash {d.hashDist ?? "–"} · cool {d.cooldownMs}ms</div>
           <div>cv {metrics.cvMs}ms · card→price {metrics.lastMs}ms · video {videoReady ? "ready" : "waiting"}</div>
         </div>
       )}
-      {sc.toast && (
-        <div role="status" className="absolute left-1/2 top-16 z-20 -translate-x-1/2 whitespace-nowrap rounded-full cam-glass px-4 py-2 text-sm font-medium" style={{ marginTop: "env(safe-area-inset-top)" }}>
-          {sc.toast}
-        </div>
-      )}
-
       {/* Right-side buttons */}
       {perm === "live" && (
         <div className="absolute right-3 top-1/4 flex flex-col gap-3">
@@ -813,10 +776,6 @@ export default function LiveScan() {
           <RoundBtn label={`Language: ${langMeta.label}`} onClick={() => { const n = nextLanguage(lang); setLang(n); lsSet(LS.lang, n); }}>
             <span className="text-lg leading-none">{langMeta.flag}</span>
           </RoundBtn>
-          <div className="flex flex-col items-center gap-0.5">
-            <RoundBtn label={playing ? "Pause auto-scan" : "Start auto-scan"} onClick={toggleAuto}>{playing ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5" />}</RoundBtn>
-            <span className={`rounded px-1 text-[9px] font-bold tracking-wider ${playing ? "bg-primary text-primary-foreground" : "cam-muted"}`}>AUTO</span>
-          </div>
           {torchCap && <RoundBtn label="Flash" onClick={toggleTorch}>{torchOn ? <Zap className="h-5 w-5" /> : <ZapOff className="h-5 w-5" />}</RoundBtn>}
           <RoundBtn label={sound ? "Sound off" : "Sound on"} onClick={() => { setSound(!sound); lsSet(LS.sound, sound ? "0" : "1"); }}>
             {sound ? <Volume2 className="h-5 w-5" /> : <VolumeX className="h-5 w-5" />}
@@ -858,14 +817,19 @@ export default function LiveScan() {
         </div>
       )}
 
+      {perm === "live" && busy && scanKind === "card" && (
+        <div role="status" className="pointer-events-none absolute left-1/2 top-1/2 z-20 flex -translate-x-1/2 -translate-y-1/2 items-center gap-2 whitespace-nowrap rounded-full cam-glass px-4 py-2 text-sm font-medium">
+          <Loader2 className="h-4 w-4 animate-spin" />Reading your card...
+        </div>
+      )}
+
       {/* Bottom area */}
       <div className="absolute inset-x-0 bottom-0 px-3" style={{ paddingBottom: "max(env(safe-area-inset-bottom), 0.75rem)" }}>
         <div className="mb-2 flex items-center justify-between gap-2">
           <button type="button" aria-label="Scan a photo from your gallery" onClick={() => fileRef.current?.click()} className="cam-glass rounded-full p-2.5"><ImageIcon className="h-5 w-5" /></button>
           {perm === "live" && (
             <div role="status" aria-live="polite" className={`relative overflow-hidden rounded-full px-4 py-1.5 text-sm font-medium cam-glass ${pill.state === "capturing" ? "cam-ok" : ""}`}>
-              {pill.state === "steady" && <span className="absolute inset-y-0 left-0 bg-primary/40 transition-[width] duration-100" style={{ width: `${pill.progress * 100}%` }} />}
-              <span className="relative">{pill.error || !hardPaused ? pill.text : "You've hit 100 scans this hour – tap play to resume later"}</span>
+              <span className="relative">{pill.text}</span>
             </div>
           )}
           <span className="w-10" />
@@ -877,7 +841,7 @@ export default function LiveScan() {
           <button type="button" onClick={() => setGameOpen(true)} className="cam-glass flex w-24 items-center justify-center gap-1 truncate rounded-full px-3 py-2 text-xs font-medium">
             {gameMeta.label}<ChevronDown className="h-3.5 w-3.5 shrink-0" />
           </button>
-          <button type="button" aria-label="Capture" onClick={shutter} disabled={perm !== "live" || scanKind === "barcode"}
+          <button type="button" aria-label="Capture" onClick={shutter} disabled={perm !== "live" || scanKind === "barcode" || busy}
             className="flex h-[4.5rem] w-[4.5rem] items-center justify-center rounded-full border-4 border-[hsl(var(--cam-fg))] disabled:opacity-40">
             <span className={`h-14 w-14 rounded-full ${pill.state === "capturing" ? "cam-ok-bg" : "bg-[hsl(var(--cam-fg))]"}`} />
           </button>
@@ -921,7 +885,7 @@ export default function LiveScan() {
           <div className="mx-auto w-full max-w-md px-4 pb-8">
             <DrawerTitle className="py-3 font-display text-lg">What happens when you save?</DrawerTitle>
             {(["price", "collection", "insight"] as ScanMode[]).map(m => (
-              <button key={m} type="button" onClick={() => { setMode(m); lsSet(LS.mode, m); setModeOpen(false); if (m === "price") { awaitingBackRef.current = null; setAwaitingBack(null); } }}
+              <button key={m} type="button" onClick={() => { setMode(m); lsSet(LS.mode, m); setModeOpen(false); if (m !== "collection") { awaitingBackRef.current = null; setAwaitingBack(null); } }}
                 className={`mb-2 flex w-full items-center justify-between rounded-xl border px-4 py-3 text-left ${m === mode ? "border-primary bg-primary/10" : "border-border"}`}>
                 <span>
                   <span className="block font-semibold">{MODE_LABEL[m]}</span>

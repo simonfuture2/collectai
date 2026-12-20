@@ -1,4 +1,11 @@
-# Roadmap — outreach
+# Roadmap
+
+## Manual live scanner
+- [x] Shutter-only capture, hint-only detection and manual scan effects
+- [x] Front-only saves for Price Check and Insights; collection back step unchanged
+- [x] Scanner tests and iPad portrait/landscape browser checks
+
+## Outreach
 - [x] Sending lanes, broadcasts, cold inboxes, Instantly adapter
 - [x] Sequences & drips engine (sequences, rules + tests, sequence-tick, n8n actions, admin screen, bulk enroll, person view, booking replies)
 - [ ] SendGrid credits + SENDGRID_UNSUB_GROUP_ID (Simon) — needed for opted-in sends (Lead magnet welcome, New users)

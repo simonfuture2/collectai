@@ -3,26 +3,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { LIVE, type ScanPhase } from "@/lib/liveDetect";
 
-const AUTO_KEY = "live_auto";
-const readAuto = () => { try { return localStorage.getItem(AUTO_KEY) !== "0"; } catch { return true; } };
-
 export type ScanDebug = {
   fps: number; detMs: number; found: boolean; area: number; sharpness: number; motion: number;
-  steadyMs: number; hashDist: number | null; cooldownMs: number;
+  hashDist: number | null; cooldownMs: number;
 };
 
 export function useLiveScanner() {
   const [phase, setPhaseState] = useState<ScanPhase>("idle");
   const phaseRef = useRef<ScanPhase>("idle");
-  const [auto, setAutoState] = useState<boolean>(readAuto);
-  const autoRef = useRef(auto);
-  const [toast, setToast] = useState<string | null>(null);
-  const toastTimer = useRef<number | null>(null);
 
   const phaseSince = useRef(0);
   const resultUntil = useRef(0);
-  const lastCardAt = useRef(0);        // last time any card was in view (for the idle hint)
-  const debugRef = useRef<ScanDebug>({ fps: 0, detMs: 0, found: false, area: 0, sharpness: 0, motion: 0, steadyMs: 0, hashDist: null, cooldownMs: 0 });
+  const debugRef = useRef<ScanDebug>({ fps: 0, detMs: 0, found: false, area: 0, sharpness: 0, motion: 0, hashDist: null, cooldownMs: 0 });
   const frameTimes = useRef<number[]>([]);
   const [debug, setDebug] = useState<ScanDebug>(debugRef.current);
 
@@ -31,25 +23,6 @@ export function useLiveScanner() {
     phaseRef.current = p; phaseSince.current = performance.now();
     setPhaseState(p);
   }, []);
-
-  const showToast = useCallback((text: string) => {
-    setToast(text);
-    if (toastTimer.current) clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToast(null), 1500);
-  }, []);
-
-  const setAuto = useCallback((on: boolean, persist = true) => {
-    autoRef.current = on; setAutoState(on);
-    if (persist) { try { localStorage.setItem(AUTO_KEY, on ? "1" : "0"); } catch { /* ignore */ } }
-  }, []);
-
-  const toggleAuto = useCallback(() => {
-    const on = !autoRef.current;
-    setAuto(on);
-    showToast(on ? "Auto-scan on – just hold up cards" : "Auto-scan paused – tap the button to scan");
-    if (on && (phaseRef.current === "cooldown" || phaseRef.current === "error" || phaseRef.current === "result")) setPhase("searching");
-    return on;
-  }, [setAuto, showToast, setPhase]);
 
   const tickFrame = useCallback((now: number) => {
     const t = frameTimes.current;
@@ -65,8 +38,7 @@ export function useLiveScanner() {
   }, []);
 
   return {
-    phase, phaseRef, setPhase, phaseSince, resultUntil, lastCardAt,
-    auto, autoRef, setAuto, toggleAuto, toast, showToast,
+    phase, phaseRef, setPhase, phaseSince, resultUntil,
     debugRef, debug, tickFrame,
     RESULT_MS: LIVE.RESULT_MS,
   };

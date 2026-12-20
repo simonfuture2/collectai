@@ -7,6 +7,11 @@ export type SavedCandidate = {
 const parallelOf = (name: string) => name.match(/\[([^\]]+)\]/)?.[1] ?? null;
 const cleanName = (name: string) => name.replace(/\[[^\]]*\]/g, "").replace(/#\s*[\w-]+/, "").replace(/\s+/g, " ").trim();
 
+export function savePhotoError(userId: string, backImagePath?: string, frontOnly = false): "needsBack" | "invalidBack" | null {
+  if (!backImagePath) return frontOnly ? null : "needsBack";
+  return backImagePath.startsWith(`${userId}/`) && !backImagePath.includes("..") ? null : "invalidBack";
+}
+
 export function priceOnlyCardRow(
   userId: string, imagePath: string, c: SavedCandidate | null,
   reading: { name?: string; set?: string | null; number?: string | null; year?: string | null; variant?: string | null },

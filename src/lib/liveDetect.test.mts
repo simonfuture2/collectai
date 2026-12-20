@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  LIVE, categoryFor, coverageOk, dHash, emaQuad, errorPill, hamming, isDuplicate, nextLanguage,
-  orderCorners, quadMotion, scanState, shapeKind, steadyStep, cooldownDone, trackPhase, showIdleHint, loopPaused, type Quad,
+  LIVE, PILL, FALLBACK_HINT, categoryFor, coverageOk, dHash, emaQuad, errorPill, hamming, isDuplicate, nextLanguage,
+  orderCorners, quadMotion, scanState, shapeKind, cooldownDone, trackPhase, loopPaused, type Quad,
 } from "./liveDetect.ts";
 
 test("card shape accepted in portrait and landscape within ±15%, other shapes rejected", () => {
@@ -30,17 +30,6 @@ test("smoothing moves part of the way and motion measures average corner shift",
   const s = emaQuad(a, b, 0.5);
   assert.equal(s[0].x, 5);
   assert.equal(quadMotion(a, b), 10);
-});
-
-test("auto-capture fires only after 600 ms of steady, sharp frames", () => {
-  let st = steadyStep(null, 1000, true, true);
-  assert.equal(st.fire, false);
-  st = steadyStep(st.since, 1599, true, true);
-  assert.equal(st.fire, false);
-  st = steadyStep(st.since, 1600, true, true);
-  assert.equal(st.fire, true);
-  assert.equal(steadyStep(st.since, 1700, false, true).since, null);
-  assert.equal(LIVE.STEADY_MS, 600);
 });
 
 test("pill states: searching, move closer under 25% coverage, hold steady, checking", () => {
@@ -75,22 +64,10 @@ test("language button cycles Any → English → Japanese → Korean → Chinese
   assert.equal(nextLanguage("chinese"), "any");
 });
 
-test("errors read in plain words; only the hourly limit needs a tap to resume", () => {
-  assert.deepEqual(errorPill(429), { text: "You've hit 100 scans this hour – tap play to resume later", hardPause: true });
+test("errors read in plain words, including the hourly limit", () => {
+  assert.deepEqual(errorPill(429), { text: "You've hit 100 scans this hour – try again later", hardPause: true });
   assert.equal(errorPill(422).text, "Couldn't read that card – try less glare");
   assert.equal(errorPill(503).text, "Busy – trying again");
-});
-
-test("auto capture fires after 600 ms steady and sharp", () => {
-  const a = steadyStep(null, 0, true, true);
-  assert.equal(steadyStep(a.since, 599, true, true).fire, false);
-  assert.equal(steadyStep(a.since, 600, true, true).fire, true);
-});
-
-test("blurry but still card still fires after the grace period", () => {
-  const a = steadyStep(null, 0, true, false);
-  assert.equal(steadyStep(a.since, 600, true, false).fire, false);
-  assert.equal(steadyStep(a.since, LIVE.SHARP_GRACE_MS, true, false).fire, true);
 });
 
 test("cooldown ends when the card leaves for 400 ms", () => {
@@ -117,11 +94,12 @@ test("loop pauses only while capturing/checking or before the camera is ready", 
   for (const p of ["searching", "tracking", "steady", "result", "cooldown", "error"] as const) assert.equal(loopPaused(p), false);
 });
 
-test("track phase and idle hint after 4 s", () => {
+test("detection chooses hints only and fallback always asks for a shutter tap", () => {
   assert.equal(trackPhase(false, 0), "searching");
   assert.equal(trackPhase(true, 0.1), "tracking");
   assert.equal(trackPhase(true, 0.4), "steady");
-  assert.equal(showIdleHint(true, "searching", 4000, 0, 0), true);
-  assert.equal(showIdleHint(true, "searching", 3999, 0, 0), false);
-  assert.equal(showIdleHint(false, "searching", 9000, 0, 0), false);
+  assert.equal(PILL.searching, "Put the card inside the box");
+  assert.equal(PILL.closer, "Move closer");
+  assert.equal(PILL.steady, "Hold still");
+  assert.equal(FALLBACK_HINT, "Line the card up in the box, then tap the button.");
 });
