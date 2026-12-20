@@ -1,5 +1,10 @@
 # Roadmap
 
+## Printed-text Price Check matching
+- [x] Strict game/name/number matching, extraction and audit persistence
+- [x] Finish options, pending confirmation and price display
+- [x] Focused tests, browser verification and function deployment (42 tests; mocked scanner flows; live Minun lab and mismatched selection checks)
+
 ## Manual live scanner
 - [x] Shutter-only capture, hint-only detection and manual scan effects
 - [x] Front-only saves for Price Check and Insights; collection back step unchanged

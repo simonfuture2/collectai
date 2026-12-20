@@ -78,6 +78,7 @@ export default function LiveScan() {
   const [rejection, setRejection] = useState<string | null>(null);
 
   const [tiles, setTiles] = useState<LiveTile[]>([]);
+  const [pendingTile, setPendingTile] = useState<LiveTile | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [sheetBusy, setSheetBusy] = useState<"save" | "full" | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
@@ -286,11 +287,11 @@ export default function LiveScan() {
       const cat = categoryFor(s.game);
       if (cat) body.category = cat;
       const { data, error } = await supabase.functions.invoke("price-check", { body });
-      if (!error && data?.rejected) {
+      if (!error && (data?.rejected || data?.noMatch)) {
         // Not a readable card front: nothing reaches the tray; hold the message until "Try again".
         setTiles(prev => prev.filter(t => t.id !== tempId));
         URL.revokeObjectURL(preview);
-        setRejection(rejectionText(data.reason));
+        setRejection(data.noMatch ? data.message : rejectionText(data.reason));
         setPill({ state: "searching", text: PILL.searching, progress: 0 });
         sc.setPhase("rejected");
         return;
@@ -301,13 +302,20 @@ export default function LiveScan() {
       }
       lastHashRef.current = hash;
       const candidates: PriceCandidate[] = data.candidates ?? [];
-      const sel: PriceCandidate | null = data.selected ?? candidates[0] ?? null;
+      const sel: PriceCandidate | null = data.needsConfirmation ? null : data.selected ?? candidates[0] ?? null;
       const id: string = data.priceCheckId ?? tempId;
       const language = data.identification?.language ?? null;
       const tile: LiveTile = {
         id, kind: "card", status: sel ? "done" : "nomatch", preview, imagePath: path, candidates, selectedId: sel?.productId ?? null,
-        language, savedCardId: null, at: Date.now(),
+        language, savedCardId: null, at: Date.now(), matchLevel: data.matchLevel, needsConfirmation: !!data.needsConfirmation, printed: data.identification?.best,
       };
+      if (data.needsConfirmation) {
+        setTiles(prev => prev.filter(t => t.id !== tempId));
+        setPendingTile(tile);
+        setPill({ state: "capturing", text: "Which one is yours?", progress: 0 });
+        sc.setPhase("result");
+        return;
+      }
       setTiles(prev => prev.map(t => (t.id === tempId ? tile : t)));
       if (data.priceCheckId) addToSession({
         priceCheckId: id, imagePath: path, name: sel?.name ?? "No match", price: ungradedPrice(sel?.ladder), at: Date.now(),
@@ -626,11 +634,11 @@ export default function LiveScan() {
   };
 
   /* ------------------------------ sheet actions ------------------------------ */
-  const openTile = tiles.find(t => t.id === openId) ?? null;
+  const openTile = pendingTile ?? tiles.find(t => t.id === openId) ?? null;
 
   useEffect(() => {
     // Restored tiles only carry the picked match; load the full list when opened.
-    if (!openTile || openTile.kind !== "card" || openTile.candidates.length > 1 || openTile.id.startsWith("tmp-")) return;
+    if (!openTile || openTile.needsConfirmation || openTile.kind !== "card" || openTile.candidates.length > 1 || openTile.id.startsWith("tmp-")) return;
     supabase.from("price_checks").select("candidates, selected_product_id, identification").eq("id", openTile.id).maybeSingle().then(({ data }) => {
       const list = (data?.candidates as PriceCandidate[] | null) ?? [];
       if (list.length) setTiles(prev => prev.map(t => (t.id === openTile.id ? { ...t, candidates: list, selectedId: data?.selected_product_id ?? t.selectedId } : t)));
@@ -641,11 +649,21 @@ export default function LiveScan() {
     const t = openTile; if (!t) return;
     const o = t.candidates.find(c => c.productId === productId);
     if (!o) return;
-    setTiles(prev => prev.map(x => (x.id === t.id ? { ...x, selectedId: productId, status: "done" } : x)));
-    updateSessionPick(t.id, o.name, ungradedPrice(o.ladder), undefined, { productId, set: o.set, number: o.number, parallel: parallelOf(o.name) });
+    setSheetBusy("save");
     const { data, error } = await supabase.functions.invoke("price-check", { body: { action: "select", priceCheckId: t.id, productId } });
-    if (error || data?.error) toast({ title: "Couldn't save your choice", variant: "destructive" });
-    else if (t.savedCardId) {
+    setSheetBusy(null);
+    if (error || data?.error) { toast({ title: "Couldn't save your choice", variant: "destructive" }); return; }
+    if (t.needsConfirmation) {
+      const confirmed: LiveTile = { ...t, selectedId: productId, needsConfirmation: false, status: "done" };
+      setTiles(prev => [confirmed, ...prev]); setPendingTile(null); setOpenId(t.id);
+      addToSession({ priceCheckId: t.id, imagePath: t.imagePath, name: o.name, price: ungradedPrice(o.ladder), at: t.at,
+        productId, set: o.set, number: o.number, parallel: parallelOf(o.name), language: t.language, candidateCount: t.candidates.length });
+      if (settingsRef.current.mode === "collection") { awaitingBackRef.current = t.id; setAwaitingBack(t.id); }
+    } else {
+      setTiles(prev => prev.map(x => x.id === t.id ? { ...x, selectedId: productId, status: "done" } : x));
+      updateSessionPick(t.id, o.name, ungradedPrice(o.ladder), undefined, { productId, set: o.set, number: o.number, parallel: parallelOf(o.name) });
+    }
+    if (t.savedCardId) {
       await supabase.from("cards").update({ card_name: o.name, card_set: o.set, pricecharting_id: productId, pc_prices: o.ladder, estimated_value_low: o.ladder.ungraded ?? null, estimated_value_high: o.ladder.ungraded ?? null })
         .eq("id", t.savedCardId).eq("analysis_depth", "price_only");
     }
@@ -883,7 +901,7 @@ export default function LiveScan() {
         </div>
       </div>
 
-      <CardSheet tile={openTile} mode={mode} onClose={() => setOpenId(null)} onSelect={selectMatch} onSave={sheetSave} onFull={sheetFull}
+      <CardSheet tile={openTile} mode={mode} onClose={() => { if (pendingTile?.preview) URL.revokeObjectURL(pendingTile.preview); setPendingTile(null); setOpenId(null); }} onSelect={selectMatch} onSave={sheetSave} onFull={sheetFull}
         busy={sheetBusy} cost={isPro ? "Free with Pro" : "1 credit"} />
       <ReviewSheet open={reviewOpen} onOpenChange={setReviewOpen} tiles={done} mode={mode} isPro={isPro} credits={credits}
         onSaveAll={saveAll} onFullAll={fullAll} onClear={clearAll} />

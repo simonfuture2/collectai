@@ -3,13 +3,13 @@ import { Loader2, Sparkles, Plus, ExternalLink, Check, BookmarkPlus } from "luci
 import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
 import { Button } from "@/components/ui/button";
 import PriceChartingAttribution from "@/components/PriceChartingAttribution";
-import { parallelOf, ungradedPrice } from "@/lib/priceLadder";
+import { finishOf, samePrinting, cardMoney, ungradedPrice } from "@/lib/priceLadder";
 import { flagFor } from "@/lib/liveDetect";
 import { buyOffer, readShopMode } from "@/lib/partnerShops";
 import { ebaySoldUrl, selectedOf, type LiveTile, type ScanMode } from "./types";
 
 const PRICE_TILES: [string, string][] = [["ungraded", "Ungraded"], ["grade9", "PSA 9"], ["psa10", "PSA 10"], ["bgs10", "BGS 10"]];
-const fmt = (v: unknown) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? `$${n.toLocaleString(undefined, { maximumFractionDigits: 2 })}` : "—"; };
+const fmt = cardMoney;
 
 export default function CardSheet({ tile, mode, onClose, onSelect, onSave, onFull, busy, cost }: {
   tile: LiveTile | null; mode: ScanMode; onClose: () => void;
@@ -17,7 +17,10 @@ export default function CardSheet({ tile, mode, onClose, onSelect, onSave, onFul
   busy: "save" | "full" | null; cost: string;
 }) {
   const c = tile ? selectedOf(tile) : null;
-  const others = tile?.candidates.filter(o => o.productId !== c?.productId) ?? [];
+  const others = tile?.candidates ?? [];
+  const anchor = c ?? others[0];
+  const finishUnknown = !!tile && !tile.printed?.variant;
+  const numberText = (o: typeof anchor) => o ? `${o.number ?? ""}${tile?.printed?.collector_number && tile?.printed?.set_total && anchor && samePrinting(o, anchor) ? "/" + tile.printed.set_total : ""}` : "";
   const saved = !!tile?.savedCardId;
   const saveLabel = mode === "insight" ? "Save to Insights – free" : "Add to collection – free";
   const name = c?.name.replace(/\[[^\]]*\]/g, "").replace(/#\s*\S+/g, "").replace(/\s+/g, " ").trim();
@@ -53,9 +56,9 @@ export default function CardSheet({ tile, mode, onClose, onSelect, onSave, onFul
                   {tile.preview && <img src={tile.preview} alt="" className="h-full w-full object-cover" />}
                 </div>
                 <div className="min-w-0">
-                  <DrawerTitle className="font-display text-lg leading-tight">{c ? `${name}${c.number ? ` #${c.number}` : ""}` : "No match"}</DrawerTitle>
+                  <DrawerTitle className="font-display text-lg leading-tight">{c ? `${name}${c.number ? ` #${c.number}` : ""}` : tile.needsConfirmation ? "Which one is yours?" : "No match"}</DrawerTitle>
                   <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
-                    {c && parallelOf(c.name) && <span className="rounded-full bg-primary/15 px-2 py-0.5 text-primary">{parallelOf(c.name)}</span>}
+                    {c && <span className="rounded-full bg-primary/15 px-2 py-0.5 text-primary">{finishOf(c.name)}</span>}
                     {flag && <span>{flag} {tile.language}</span>}
                   </div>
                   <p className="mt-1 text-sm text-muted-foreground">{c?.set}</p>
@@ -63,10 +66,29 @@ export default function CardSheet({ tile, mode, onClose, onSelect, onSave, onFul
                 </div>
               </div>
 
+              {others.length > 0 && (
+                <>
+                  <h3 className="mt-5 text-sm font-semibold">{tile.needsConfirmation ? "Choose your card and finish" : "Is this the right card?"}</h3>
+                  {finishUnknown && <p className="mt-1 text-sm text-muted-foreground">Is your card shiny all over, or just the background?</p>}
+                  <div className="mt-2 flex gap-2 overflow-x-auto snap-x pb-1">
+                    {others.map(o => (
+                      <button key={o.productId} type="button" disabled={busy !== null} onClick={() => onSelect(o.productId)}
+                        className="snap-start w-32 shrink-0 rounded-xl border border-border p-2 text-left">
+                        {tile.preview && anchor && (c || (tile.printed?.name && tile.printed?.collector_number)) && samePrinting(o, anchor) && <div className="mb-1.5 h-24 overflow-hidden rounded-md"><img src={tile.preview} alt="Your scan" className="h-full w-full object-contain" /></div>}
+                        <span className="mb-1 inline-block rounded-full bg-primary/15 px-2 py-0.5 text-[10px] text-primary">{finishOf(o.name)}</span>
+                        <p className="line-clamp-2 text-xs font-semibold leading-tight">{o.name}</p>
+                        <p className="text-[10px] leading-snug text-muted-foreground">{numberText(o) ? `${numberText(o)} · ` : ""}{o.set}</p>
+                        {!tile.needsConfirmation && <p className="font-numeric text-sm font-bold">{fmt(ungradedPrice(o.ladder))}</p>}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+
               {c ? (
                 <>
                   <div className="mt-4 grid grid-cols-4 gap-1.5">
-                    {PRICE_TILES.map(([k, l]) => (
+                    {PRICE_TILES.filter(([k]) => Number(c.ladder?.[k]) > 0).map(([k, l]) => (
                       <div key={k} className={`rounded-xl px-1 py-2 text-center ${k === "ungraded" ? "gradient-primary text-primary-foreground" : "bg-muted"}`}>
                         <p className="text-[10px] opacity-80">{l}</p>
                         <p className="font-numeric text-sm font-bold">{fmt(c.ladder?.[k])}</p>
@@ -76,24 +98,7 @@ export default function CardSheet({ tile, mode, onClose, onSelect, onSave, onFul
                   <PriceChartingAttribution productId={c.productId} url={c.url} className="mt-2" />
                   <ShopOffer value={Number(c.ladder?.ungraded)} />
                 </>
-              ) : <p className="mt-4 text-sm text-muted-foreground">No PriceCharting match. Pick one below if it's there.</p>}
-
-              {others.length > 0 && (
-                <>
-                  <h3 className="mt-5 text-sm font-semibold">Is this the right card?</h3>
-                  <div className="mt-2 flex gap-2 overflow-x-auto snap-x pb-1">
-                    {others.map(o => (
-                      <button key={o.productId} type="button" onClick={() => onSelect(o.productId)}
-                        className="snap-start w-32 shrink-0 rounded-xl border border-border p-2 text-left">
-                        <div className="mb-1.5 h-12 rounded-md bg-muted" />
-                        <p className="line-clamp-2 text-xs font-semibold leading-tight">{o.name}</p>
-                        <p className="truncate text-[10px] text-muted-foreground">{o.number ? `#${o.number} · ` : ""}{o.set}</p>
-                        <p className="font-numeric text-sm font-bold">{fmt(ungradedPrice(o.ladder))}</p>
-                      </button>
-                    ))}
-                  </div>
-                </>
-              )}
+              ) : <p className="mt-4 text-sm text-muted-foreground">Pick the card and finish that match yours. Prices appear after you choose.</p>}
 
               <div className="mt-5 space-y-2">
                 {c && (

@@ -37,3 +37,10 @@ export const slabHero = (l: Ladder | null | undefined, rung: string | null | und
 
 export const languageChip = (lang: string | null | undefined) =>
   lang === "japanese" ? "Japanese" : lang === "korean" ? "Korean" : null;
+
+/** Money for live card details: two decimal places, never an estimate. */
+export const cardMoney = (v: unknown) => {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? `$${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—";
+};
+export { finishOf, samePrinting } from "../../supabase/functions/_shared/cardMatching.ts";

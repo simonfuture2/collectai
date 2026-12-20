@@ -1,3 +1,4 @@
+import { belongsToGame, CONSOLE_PREFIXES, GAME_CATEGORIES, matchLevel, normalizeGame, normalizeNumber, productNumber, type PrintedCard } from "./cardMatching.ts";
 // Shared helper: hybrid PriceCharting lookup.
 // Resolution order:
 //   1) Local pricecharting_catalog table (fast, no rate limit)
@@ -619,10 +620,11 @@ function normNum(n: string | null | undefined): string {
 }
 
 export async function searchCatalogCandidates(
-  identification: CardId & { japanese?: boolean; set_code?: string | null },
+  identification: CardId & { japanese?: boolean; set_code?: string | null; strictReading?: PrintedCard },
   limit = 8,
   supabaseClient?: SupabaseClient,
 ): Promise<CatalogCandidate[]> {
+  if (identification.strictReading) return searchPrintedCandidates(identification.strictReading, limit, supabaseClient);
   const name = (identification?.card_name ?? "").trim();
   if (!name) return [];
   const sb = supabaseClient ?? getSupabase();
@@ -666,4 +668,33 @@ export async function searchCatalogCandidates(
     });
   }
   return scored.sort((a, b) => b.score - a.score).slice(0, limit);
+}
+
+/** Opt-in strict search: filter game before pagination; never score partial name words. */
+async function searchPrintedCandidates(reading: PrintedCard, limit: number, client?: SupabaseClient): Promise<CatalogCandidate[]> {
+  const sb = client ?? getSupabase();
+  const game = normalizeGame(reading.game), category = GAME_CATEGORIES[game];
+  if (!sb || !category) return [];
+  const num = normalizeNumber(reading.collector_number ?? reading.number);
+  const name = String(reading.name ?? "").trim();
+  if (!num && !name) return [];
+  const esc = (v: string) => v.replace(/[\\%_]/g, c => "\\" + c);
+  const pattern = num ? `%#%${esc(num)}` : "%" + name.replace(/[’']/g, "%").replace(/[^\x00-\x7F]/g, "_").split(/\s+/).map(esc).join("%") + "%";
+  const found: CatalogCandidate[] = [];
+  const prefixes = CONSOLE_PREFIXES[game];
+  for (let offset = 0; ; ) {
+    const { data, error } = await sb.from("pricecharting_catalog").select("*").eq("category", category)
+      .or(prefixes.map(p => `console_name.ilike.${p}%`).join(","))
+      .ilike("product_name", pattern).order("id").range(offset, offset + 499);
+    if (error) throw error;
+    if (!data?.length) break;
+    for (const row of data) {
+      const c = { name: row.product_name, number: productNumber(row.product_name), set: row.console_name };
+      if (!belongsToGame(c.set, game) || matchLevel(c, reading) === "NONE") continue;
+      found.push({ product_id: Number(row.id), product_name: c.name, console_name: c.set, category: row.category,
+        score: scoreSetName(c.set ?? "", reading.set ?? "", reading.set_code ?? null, reading.language === "japanese"), ladder: normalizeLadder(row) });
+    }
+    offset += data.length;
+  }
+  return found.sort((a,b) => b.score - a.score || a.product_id - b.product_id).slice(0,limit);
 }

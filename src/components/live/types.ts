@@ -11,6 +11,9 @@ export type LiveTile = {
   preview: string | null;     // object URL or signed URL of the flattened card
   imagePath: string | null;
   backPath?: string | null;   // back photo (collection saves need it)
+  matchLevel?: "EXACT" | "PARTIAL" | "NONE";
+  needsConfirmation?: boolean;
+  printed?: { name?: string; collector_number?: string; set_total?: string; set?: string; variant?: string };
   candidates: PriceCandidate[];
   selectedId: number | null;
   language: string | null;
@@ -20,7 +23,7 @@ export type LiveTile = {
   sealed?: { name: string; set: string | null; price: number | null; url: string; chase: SealedChase[] };
 };
 
-export const selectedOf = (t: LiveTile) => t.candidates.find(c => c.productId === t.selectedId) ?? t.candidates[0] ?? null;
+export const selectedOf = (t: LiveTile) => t.needsConfirmation ? null : t.candidates.find(c => c.productId === t.selectedId) ?? t.candidates[0] ?? null;
 
 export const MODE_LABEL: Record<ScanMode, string> = { price: "Price check", collection: "Add to collection", insight: "Insights" };
 

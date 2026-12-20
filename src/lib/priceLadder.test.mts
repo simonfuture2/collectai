@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { gradedChips, ungradedPrice, parallelOf } from "./priceLadder.ts";
+import { gradedChips, ungradedPrice, parallelOf, cardMoney } from "./priceLadder.ts";
 
 test("graded chips map PSA 9/10, BGS 9.5/10, CGC 10, TAG 10 and skip missing ones", () => {
   const chips = gradedChips({ ungraded: 5, grade9: 40, psa10: 200, grade9_5: 60, tag10: 90, sgc10: 70 });
@@ -26,4 +26,8 @@ test("slab hero uses only its own grade", async () => {
   assert.deepEqual(slabHero({ ungraded: 5 }, "grade9"), { rung: "grade9", value: null });
   assert.equal(slabHero({ ungraded: 5 }, null), null);
   assert.equal(languageChip("korean"), "Korean");
+});
+
+test("live detail money always has two decimals", () => {
+  assert.equal(cardMoney(0.5), "$0.50"); assert.equal(cardMoney(0.24), "$0.24"); assert.equal(cardMoney(1000), "$1,000.00");
 });

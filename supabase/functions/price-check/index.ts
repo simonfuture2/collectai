@@ -5,32 +5,23 @@ import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { z } from "npm:zod@3";
 import { geminiVisionJson, lastGeminiFailure } from "../_shared/gemini.ts";
 import {
+  fetchProductById,
   normalizeLadder,
   scoreSetName,
   searchCatalogCandidates,
   searchProducts,
-  tokensOf,
   type PriceLadder,
 } from "../_shared/pricecharting.ts";
 import { buildChaseFromCatalog } from "../_shared/sealed.ts";
 import { classifyScan, rejectionText, scanSchema, SCAN_PROMPT } from "../_shared/scanRejection.ts";
-import { groupParallels, languageBoost, normLanguage, parallelLabel, slabRung, type Slab } from "./ranking.ts";
+import { normLanguage, slabRung, type Slab } from "./ranking.ts";
+import { belongsToGame, GAME_CATEGORIES, matchLevel, normalizeGame, normalizeNumber, productNumber, finishOf, samePrinting, matchingOptions, MATCH_NONE_TEXT, type PrintedCard } from "../_shared/cardMatching.ts";
 
 const HOURLY_LIMIT = 100;
 const DAILY_LIMIT = 400;
 export const hourlyLimitMessage = () => `You've reached ${HOURLY_LIMIT} price checks this hour. Try again in a few minutes.`;
 export const dailyLimitMessage = () => `You've reached today's limit of ${DAILY_LIMIT} price checks. Try again tomorrow.`;
 const MAX_CANDIDATES = 8;
-// Categories held in the stored list. Lorcana / Dragon Ball count only once synced (checked at runtime).
-const CATALOG_CATEGORIES = new Set(["pokemon-cards", "magic-cards", "yugioh-cards", "onepiece-cards"]);
-const NEW_CATALOG_CATEGORIES = new Set(["lorcana-cards", "dragon-ball-cards"]);
-const GAME_TO_CATEGORY: Record<string, string> = {
-  pokemon: "pokemon-cards", magic: "magic-cards", mtg: "magic-cards", yugioh: "yugioh-cards",
-  "yu-gi-oh": "yugioh-cards", "one piece": "onepiece-cards", onepiece: "onepiece-cards",
-  lorcana: "lorcana-cards", "dragon ball": "dragon-ball-cards", dragonball: "dragon-ball-cards",
-  baseball: "baseball-cards", basketball: "basketball-cards", football: "football-cards",
-  hockey: "hockey-cards", soccer: "soccer-cards",
-};
 const SPORTS = new Set(["baseball-cards", "basketball-cards", "football-cards", "hockey-cards", "soccer-cards"]);
 
 const Body = z.object({
@@ -41,50 +32,18 @@ const Body = z.object({
   language: z.enum(["any", "english", "japanese", "korean", "chinese"]).optional(),
 });
 
-type Reading = {
-  name: string; number?: string | null; set?: string | null; year?: string | null;
-  language?: string | null; variant?: string | null; game?: string | null;
-  slab?: Slab;
-};
+type Reading = PrintedCard & { slab?: Slab };
 
 type Candidate = {
   productId: number; name: string; set: string | null; number: string | null;
   ladder: PriceLadder; url: string; score: number; from: "catalog" | "api";
-  parallel?: string | null; rank?: number; japanese?: boolean;
+  parallel?: string | null; rank?: number; japanese?: boolean; matchLevel?: "EXACT" | "PARTIAL";
 };
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
-const normNum = (n?: string | null) =>
-  String(n ?? "").split("/")[0].replace(/^#/, "").replace(/^0+(?=\w)/, "").trim().toLowerCase();
-
-function numberOf(productName: string): string | null {
-  const m = productName.match(/#\s*([\w-]+)/);
-  return m ? m[1] : null;
-}
-
-function rank(c: { name: string; set: string | null; number: string | null }, r: Reading): number {
-  let s = 0;
-  const want = [...tokensOf(r.name)];
-  const have = tokensOf(c.name);
-  for (const t of want) s += have.has(t) ? 10 : -5;
-  const n = normNum(r.number);
-  if (n) {
-    if (c.number && normNum(c.number) === n) s += 40;
-    else if (c.number) s -= 20;
-  }
-  if (r.set) s += scoreSetName(c.set ?? "", r.set, null, (r.language ?? "").toLowerCase().startsWith("jap"));
-  const v = (r.variant ?? "").toLowerCase().trim();
-  const lname = c.name.toLowerCase();
-  if (v) {
-    for (const t of tokensOf(v)) if (lname.includes(t)) s += 8;
-  } else if (/\[(.+?)\]/.test(c.name)) {
-    s -= 6; // product is a parallel but none was read
-  }
-  s += languageBoost(normLanguage(r.language), c.name, c.set);
-  return s;
-}
+const numberOf = productNumber;
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
@@ -167,83 +126,68 @@ Deno.serve(async (req) => {
   }
   // Alternates come only from the catalog, never from the model.
   const readings: Reading[] = [verdict.card as Reading];
-  // User-chosen language overrides what was read (ranking hint only).
-  if (langHint && langHint !== "any") for (const r of readings) r.language = langHint;
   const best = readings[0];
-  const category =
-    catInput ?? GAME_TO_CATEGORY[(best.game ?? "").toLowerCase().trim()] ?? undefined;
+  const category = GAME_CATEGORIES[normalizeGame(best.game)];
+  // The chosen game is a hint, never authority to override the photo's game.
+  void catInput;
+  void langHint;
 
-  // 3. Candidates — stored list first
   t = performance.now();
   const byId = new Map<number, Candidate>();
-  let inCatalog = !!category && CATALOG_CATEGORIES.has(category);
-  if (category && NEW_CATALOG_CATEGORIES.has(category)) {
-    const { count } = await admin.from("pricecharting_catalog").select("id", { count: "exact", head: true }).eq("category", category).limit(1);
-    inCatalog = (count ?? 0) > 0;
-  }
-  if (!category || inCatalog) {
-    const lists = await Promise.all(readings.map((r) =>
-      searchCatalogCandidates(
-        { card_name: r.name, card_number: r.number ?? undefined, card_set: r.set ?? undefined, category, japanese: ["japanese", "korean"].includes(normLanguage(r.language) ?? "") },
-        MAX_CANDIDATES,
-        admin,
-      ).catch(() => [])
-    ));
-    for (const list of lists) for (const c of list) {
-      if (byId.has(c.product_id)) continue;
-      byId.set(c.product_id, {
-        productId: c.product_id, name: c.product_name, set: c.console_name, number: numberOf(c.product_name),
-        ladder: c.ladder, url: `https://www.pricecharting.com/game/${c.product_id}`, score: 0, from: "catalog",
-      });
-    }
-  }
+  const stored = category ? await searchCatalogCandidates({ card_name: best.name ?? "", strictReading: best }, MAX_CANDIDATES * 4, admin).catch(() => []) : [];
+  for (const c of stored) byId.set(c.product_id, {
+    productId: c.product_id, name: c.product_name, set: c.console_name, number: numberOf(c.product_name),
+    ladder: c.ladder, url: `https://www.pricecharting.com/game/${c.product_id}`, score: c.score, from: "catalog",
+  });
   mark("catalog_ms", t);
 
-  const scoreAll = () => {
-    for (const c of byId.values()) c.score = Math.max(...readings.map((r, i) => rank(c, r) - i * 3));
-  };
-  scoreAll();
-  const goodCount = () => [...byId.values()].filter((c) => c.score >= 20).length;
-
-  // ONE live call when the stored list isn't enough
   let source: "catalog" | "api" | "catalog+api" = "catalog";
   let liveCalls = 0;
-  if (goodCount() < 3 || !inCatalog) {
+  if (category && !matchingOptions([...byId.values()].sort((a,b) => b.score-a.score), best).selected) {
     t = performance.now();
-    const q = [best.name, best.set, best.number ? `#${normNum(best.number)}` : ""].filter(Boolean).join(" ");
-    liveCalls = 1;
-    const live = await searchProducts(!!category && SPORTS.has(category), q).catch(() => []);
-    for (const p of live) {
-      const id = Number(p?.id);
+    const q = [normalizeGame(best.game), best.name, best.collector_number ? `#${normalizeNumber(best.collector_number)}` : ""].filter(Boolean).join(" ");
+    liveCalls++;
+    const sports = SPORTS.has(category);
+    const live = await searchProducts(sports, q).catch(() => []);
+    // /api/products only accepts free-text q in the shared client. Filter its console before fetching prices.
+    const eligible = live.filter(p => {
+      const c = { name: String(p["product-name"] ?? ""), set: String(p["console-name"] ?? ""), number: numberOf(String(p["product-name"] ?? "")) };
+      return belongsToGame(c.set, best.game) && matchLevel(c, best) !== "NONE";
+    }).slice(0, MAX_CANDIDATES * 2);
+    for (const p of eligible) {
+      const id = Number(p.id);
       if (!Number.isFinite(id) || byId.has(id)) continue;
-      const name = String(p["product-name"] ?? "");
-      byId.set(id, {
-        productId: id, name, set: p["console-name"] ?? null, number: numberOf(name),
-        ladder: normalizeLadder(p), url: `https://www.pricecharting.com/game/${id}`, score: 0, from: "api",
-      });
+      let product = p;
+      if (!Object.keys(normalizeLadder(p)).length) { liveCalls++; product = await fetchProductById(id, sports) ?? p; }
+      const name = String(product["product-name"] ?? p["product-name"] ?? "");
+      const c = { name, set: String(product["console-name"] ?? p["console-name"] ?? ""), number: numberOf(name) };
+      if (matchLevel(c, best) === "NONE") continue;
+      byId.set(id, { productId: id, ...c, ladder: normalizeLadder(product),
+        url: `${sports ? "https://www.sportscardspro.com" : "https://www.pricecharting.com"}/game/${id}`,
+        score: scoreSetName(c.set, best.set ?? "", best.set_code ?? null, best.language === "japanese"), from: "api" });
     }
-    source = byId.size && [...byId.values()].some((c) => c.from === "catalog") ? "catalog+api" : "api";
-    if (!live.length && [...byId.values()].some((c) => c.from === "catalog")) source = "catalog";
-    scoreAll();
+    if ([...byId.values()].some(c => c.from === "api")) source = stored.length ? "catalog+api" : "api";
     mark("live_ms", t);
   }
 
-  // 4. Rank
   t = performance.now();
-  const top = [...byId.values()].sort((a, b) => b.score - a.score).slice(0, MAX_CANDIDATES);
-  const candidates = groupParallels(top).map((c, i) => ({
-    ...c, rank: i + 1, parallel: parallelLabel(c.name), japanese: /japanese/i.test(`${c.name} ${c.set ?? ""}`),
-  }));
+  const top = [...byId.values()].filter(c => matchLevel(c, best) !== "NONE")
+    .sort((a,b) => b.score - a.score || a.productId - b.productId);
+  const { options, selected: picked, level } = matchingOptions(top, best);
+  const candidates = options.slice(0, MAX_CANDIDATES).map((c,i) => ({ ...c, rank: i+1,
+    parallel: finishOf(c.name), matchLevel: matchLevel(c,best) as "EXACT" | "PARTIAL",
+    japanese: /japanese/i.test(`${c.name} ${c.set ?? ""}`) }));
+  const selected = picked ? candidates.find(c => c.productId === picked.productId) ?? null : null;
+  const needsConfirmation = candidates.length > 0 && !selected;
   const language = normLanguage(best.language);
   const slab = best.slab && typeof best.slab === "object" ? best.slab : null;
   const rung = slabRung(slab);
-  const selected = candidates[0] ?? null;
   mark("rank_ms", t);
 
   // 5. Save
   t = performance.now();
   const latencyMs = Math.round(performance.now() - t0);
-  const identification = { best, alternates: readings.slice(1), category: category ?? null, language, slab, rung, timings };
+  const identification = { best, match_level: level, chosen_product_id: selected?.productId ?? null, confirmed: false, needs_confirmation: needsConfirmation, alternates: readings.slice(1), category: category ?? null, language, slab, rung, timings };
   const { data: row, error: insErr } = lab ? { data: null, error: null } : await admin.from("price_checks").insert({
     user_id: userId,
     image_path: imagePath,
@@ -262,6 +206,8 @@ Deno.serve(async (req) => {
 
   return json({
     priceCheckId: row?.id ?? null,
+    matchLevel: level, needsConfirmation,
+    ...(level === "NONE" ? { noMatch: true, message: MATCH_NONE_TEXT } : {}),
     selected,
     candidates,
     identification,
@@ -274,7 +220,7 @@ Deno.serve(async (req) => {
 // ---- Follow-up actions from the result page (no credits, no live API calls) ----
 const ActionBody = z.discriminatedUnion("action", [
   z.object({ action: z.literal("select"), priceCheckId: z.string().uuid(), productId: z.number().int().positive() }),
-  z.object({ action: z.literal("search"), query: z.string().trim().min(2).max(120) }),
+  z.object({ action: z.literal("search"), query: z.string().trim().min(2).max(120), priceCheckId: z.string().uuid().optional() }),
   z.object({ action: z.literal("link"), priceCheckId: z.string().uuid(), cardId: z.string().uuid() }),
   z.object({ action: z.literal("barcode"), upc: z.string().regex(/^\d{8,14}$/) }),
 ]);
@@ -288,14 +234,14 @@ async function handleAction(raw: unknown, userId: string): Promise<Response> {
   if (!allowed.data) return json({ error: "Price Check is not available on your account yet" }, 403);
 
   if (body.action === "search") {
-    const m = body.query.match(/#?\s*(\d+[a-z]?(?:\/\d+)?)\s*$/i);
-    const name = m ? body.query.slice(0, m.index).trim() || body.query : body.query;
-    // deno-lint-ignore no-explicit-any
-    const found = await searchCatalogCandidates({ card_name: name, card_number: m?.[1] ?? null } as any, MAX_CANDIDATES, admin);
-    return json({ candidates: found.map(c => ({
-      productId: c.product_id, name: c.product_name, set: c.console_name, number: numberOf(c.product_name),
-      ladder: c.ladder, url: `https://www.pricecharting.com/game/${c.product_id}`,
-    })) });
+    // A contextual search never widens beyond the photographed identity.
+    if (!body.priceCheckId) return json({ candidates: [] });
+    const { data: check } = await admin.from("price_checks").select("identification").eq("id", body.priceCheckId).eq("user_id", userId).maybeSingle();
+    if (!check) return json({ error: "Price check not found" }, 404);
+    const reading = check.identification?.best as Reading;
+    const found = await searchCatalogCandidates({ card_name: reading?.name ?? "", strictReading: reading }, MAX_CANDIDATES, admin);
+    return json({ candidates: found.map(c => ({ productId: c.product_id, name: c.product_name, set: c.console_name,
+      number: numberOf(c.product_name), ladder: {}, url: `https://www.pricecharting.com/game/${c.product_id}` })) });
   }
 
   if (body.action === "barcode") {
@@ -315,7 +261,7 @@ async function handleAction(raw: unknown, userId: string): Promise<Response> {
     });
   }
 
-  const { data: row } = await admin.from("price_checks").select("id, candidates").eq("id", body.priceCheckId).eq("user_id", userId).maybeSingle();
+  const { data: row } = await admin.from("price_checks").select("id, candidates, identification").eq("id", body.priceCheckId).eq("user_id", userId).maybeSingle();
   if (!row) return json({ error: "Price check not found" }, 404);
 
   if (body.action === "link") {
@@ -332,15 +278,20 @@ async function handleAction(raw: unknown, userId: string): Promise<Response> {
     // A search pick: re-read it from the stored list so prices are never client-supplied.
     const { data: cat } = await admin.from("pricecharting_catalog").select("*").eq("id", body.productId).maybeSingle();
     if (!cat) return json({ error: "Product not in the stored list" }, 400);
+    const read = row.identification?.best as Reading;
+    const c = { name: cat.product_name, set: cat.console_name, number: numberOf(cat.product_name) };
+    if (!read || matchLevel(c, read) === "NONE") return json({ error: "Product does not match the printed card" }, 400);
+    if ((read.collector_number || read.number) && read.name && list.length && !samePrinting(c, list[0])) return json({ error: "Choose a finish of this printing" }, 400);
     candidates = [...list, {
       productId: body.productId, name: cat.product_name, set: cat.console_name, number: numberOf(cat.product_name),
       ladder: normalizeLadder(cat), url: `https://www.pricecharting.com/game/${body.productId}`,
     }];
   }
   const selected = candidates.find(c => Number(c.productId) === body.productId);
+  if (row.identification?.best && matchLevel(selected, row.identification.best) === "NONE") return json({ error: "Product does not match the printed card" }, 400);
   const pos = list.findIndex(c => Number(c.productId) === body.productId);
   const picked_rank = pos >= 0 ? pos + 1 : 0; // 0 = picked from search, not in the list
-  const { error } = await admin.from("price_checks").update({ picked_rank, selected_product_id: body.productId, selected_prices: selected?.ladder ?? null, candidates }).eq("id", row.id);
+  const { error } = await admin.from("price_checks").update({ identification: { ...row.identification, confirmed: true, needs_confirmation: false, chosen_product_id: body.productId }, picked_rank, selected_product_id: body.productId, selected_prices: selected?.ladder ?? null, candidates }).eq("id", row.id);
   if (error) return json({ error: "Could not save the choice" }, 500);
   return json({ ok: true, selected, candidates });
 }

@@ -35,8 +35,8 @@ test("quality flags alone do not reject a readable front", () => {
   assert.equal(classifyScan({ image_type: "card_front", quality: { ...ok, blurry: true }, readable: true, card }).rejected, false);
 });
 
-test("a front with no name, or a reply in the wrong shape, is never looked up", () => {
-  assert.equal(classifyScan({ image_type: "card_front", quality: ok, readable: true, card: { ...card, name: "" } }).reason, "unreadable");
+test("a front with neither name nor number, or a wrong-shaped reply, is never looked up", () => {
+  assert.equal(classifyScan({ image_type: "card_front", quality: ok, readable: true, card: { ...card, name: "", number: "" } }).reason, "unreadable");
   assert.equal(classifyScan({ image_type: "card_front", quality: ok, readable: true, card: null }).rejected, true);
   assert.equal(classifyScan({ best: card }).rejected, true);
   assert.equal(classifyScan(null).rejected, true);
@@ -55,9 +55,17 @@ test("each reason shows the agreed sentence", () => {
 
 test("the request never asks for alternates and both routes get the same fields", () => {
   assert.ok(!/"alternates"/.test(SCAN_PROMPT));
-  assert.ok(SCAN_PROMPT.includes("Only fill 'card' with text you can actually read on this image. Never name a card from a card back, a hand, a table or a blank surface. If you cannot read the name AND the number, set readable to false."));
+  assert.ok(SCAN_PROMPT.includes("Only fill 'card' with text you can actually read on this image. Never name a card from a card back, a hand, a table or a blank surface. If neither the name nor collector number is readable, set readable to false. If either one is readable, keep the readable fields and use \"\" for the other; partial reads are allowed."));
   const a = scanSchema("google") as any, b = scanSchema("json_schema") as any;
   assert.deepEqual(Object.keys(a.properties), Object.keys(b.properties));
   assert.deepEqual(Object.keys(a.properties.card.properties), Object.keys(b.properties.card.properties));
   assert.equal(a.properties.alternates, undefined);
+});
+
+test("partial printed fields can reach matching without guesses", () => {
+  const base = { image_type: "card_front", quality: ok, readable: true };
+  assert.equal(classifyScan({ ...base, card: { name: "Charizard", collector_number: "", game: "pokemon" } }).rejected, false);
+  assert.equal(classifyScan({ ...base, card: { name: "", collector_number: "4", game: "pokemon" } }).rejected, false);
+  assert.equal(classifyScan({ ...base, card: { name: "", collector_number: "" } }).rejected, true);
+  assert.deepEqual(Object.keys((scanSchema("google") as any).properties.card.properties), ["game", "name", "collector_number", "set_total", "set_code", "set", "variant", "language", "slab"]);
 });
