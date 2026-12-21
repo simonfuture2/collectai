@@ -14,6 +14,7 @@ import { CAMERA_CONSTRAINTS, enableContinuousFocus, takeStill } from "@/lib/came
 import HelpSheet from "@/components/live/HelpSheet";
 import ScanTutorial from "@/components/live/ScanTutorial";
 import { useScanTutorial } from "@/hooks/use-scan-tutorial";
+import { usePageScrollLock } from "@/hooks/use-page-scroll-lock";
 
 type Shot = { blob: Blob | null; url: string };
 type SaveState = "idle" | "saving" | "saved" | "error";
@@ -118,6 +119,10 @@ export default function CollectScan() {
     return () => { alive = false; };
   }, [navigate]);
 
+  usePageScrollLock();
+  const startingRef = useRef(false);
+  const [camIssue, setCamIssue] = useState<"denied" | "none" | "other">("other");
+
   /* ------------------------------ camera ------------------------------ */
   const stopCamera = useCallback(() => {
     streamRef.current?.getTracks().forEach(t => t.stop());
@@ -126,11 +131,14 @@ export default function CollectScan() {
   }, []);
 
   const startCamera = useCallback(async () => {
-    if (streamRef.current) return;
-    if (!navigator.mediaDevices?.getUserMedia) { setCam("blocked"); return; }
+    if (streamRef.current || startingRef.current) return;
+    if (!navigator.mediaDevices?.getUserMedia) { setCamIssue("other"); setCam("blocked"); return; }
+    // Asked for first, inside the tap itself: iPhone only shows its prompt then.
+    const request = navigator.mediaDevices.getUserMedia(CAMERA_CONSTRAINTS);
+    startingRef.current = true;
     setCam("starting");
     try {
-      const stream = await navigator.mediaDevices.getUserMedia(CAMERA_CONSTRAINTS);
+      const stream = await request;
       streamRef.current = stream;
       const v = videoRef.current;
       if (v) { v.muted = true; v.setAttribute("playsinline", ""); v.srcObject = stream; await v.play().catch(() => {}); }
@@ -139,9 +147,11 @@ export default function CollectScan() {
       void enableContinuousFocus(stream.getVideoTracks()[0]);
       setCam("live");
     } catch (e) {
-      console.warn("[collect] camera unavailable", (e as Error)?.name);
+      const name = (e as Error)?.name;
+      console.warn("[collect] camera unavailable", name);
+      setCamIssue(name === "NotAllowedError" || name === "SecurityError" ? "denied" : name === "NotFoundError" ? "none" : "other");
       setCam("blocked");
-    }
+    } finally { startingRef.current = false; }
   }, []);
 
   useEffect(() => { if (cameraStep) void startCamera(); }, [cameraStep, startCamera]);
@@ -337,10 +347,10 @@ export default function CollectScan() {
   };
 
   return (
-    <div className="cam-surface fixed inset-0 z-40 flex select-none flex-col overflow-hidden touch-manipulation"
-      style={{ paddingTop: "max(env(safe-area-inset-top), 0.75rem)", paddingBottom: "max(env(safe-area-inset-bottom), 1rem)" }}>
+    <div className="cam-surface fixed inset-x-0 top-0 z-40 flex h-[100dvh] select-none flex-col overflow-hidden touch-manipulation"
+      style={{ paddingTop: "max(1rem, var(--sat))", paddingBottom: "max(1rem, var(--sab))", paddingLeft: "var(--sal)", paddingRight: "var(--sar)" }}>
       {/* Top bar: step, flash, close */}
-      <header className="flex shrink-0 items-center justify-between gap-3 px-4 pb-3">
+      <div className="relative z-30 flex shrink-0 items-center justify-between gap-3 px-4 pb-3">
         <div className="min-w-0">
           <p className="text-lg font-semibold" aria-live="polite">{label ?? "Add to collection"}</p>
           {queue.items.length > 1 && !resume && <p className="cam-muted text-sm">Card {queue.index + 1} of {queue.items.length}</p>}
@@ -354,12 +364,12 @@ export default function CollectScan() {
           <button type="button" aria-label="Help" onClick={() => tutorial.setOpen(true)} className="cam-glass flex h-14 w-14 items-center justify-center rounded-full"><HelpCircle className="h-6 w-6" /></button>
           <button type="button" aria-label="Close" onClick={close} className="cam-glass flex h-14 w-14 items-center justify-center rounded-full"><X className="h-6 w-6" /></button>
         </div>
-      </header>
+      </div>
 
       <main className="flex min-h-0 flex-1 flex-col gap-4 px-4 landscape:flex-row landscape:items-stretch">
         {/* The camera stays mounted so the back photo starts instantly. */}
-        <div className={cameraStep ? "relative min-h-0 flex-1 overflow-hidden rounded-2xl bg-[hsl(var(--cam-fg)/0.06)]" : "hidden"}>
-          <video ref={videoRef} playsInline muted autoPlay className="absolute inset-0 h-full w-full object-cover" />
+        <div className={cameraStep ? "pointer-events-none relative min-h-0 flex-1 touch-none overflow-hidden rounded-2xl bg-[hsl(var(--cam-fg)/0.06)]" : "hidden"}>
+          <video ref={videoRef} autoPlay playsInline muted className="pointer-events-none absolute inset-0 h-full w-full object-cover" />
           {cam === "live" && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-4">
               <div className="aspect-[63/88] h-[78%] max-w-full rounded-2xl border-4 border-dashed border-[hsl(var(--cam-fg)/0.85)]" aria-hidden />
@@ -367,7 +377,11 @@ export default function CollectScan() {
           )}
           {cam === "starting" && <p className="absolute inset-0 flex items-center justify-center gap-2 text-lg"><Loader2 className="h-5 w-5 animate-spin" /> Opening the camera…</p>}
           {cam === "blocked" && (
-            <p className="absolute inset-0 flex items-center justify-center p-6 text-center text-lg">We can't open the camera here. Tap the button to use your phone's camera.</p>
+            <p role="alert" className="absolute inset-0 flex items-center justify-center p-6 text-center text-lg">
+              {camIssue === "denied" ? "Camera is blocked. Open Settings > Safari (or Chrome) > Camera and choose Allow, then come back."
+                : camIssue === "none" ? "No camera found."
+                : "We can't open the camera here. Tap the button to use your phone's camera."}
+            </p>
           )}
         </div>
 
@@ -398,7 +412,7 @@ export default function CollectScan() {
             <div className="flex shrink-0 flex-col gap-4 landscape:w-80 landscape:justify-center">
               {item?.name && <p className="cam-muted text-center text-base">Adding: {cleanCardName(item.name)}</p>}
               <h1 className="text-center font-display text-2xl font-bold">Put your card on a flat table in a bright room. Take it out of the sleeve if you can.</h1>
-              <button type="button" className={primaryBtn} onClick={() => setStep("front")}>I'm ready</button>
+              <button type="button" className={primaryBtn} onClick={() => { void startCamera(); setStep("front"); }}>I'm ready</button>
             </div>
           </>
         ) : cameraStep ? (

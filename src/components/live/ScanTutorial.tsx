@@ -98,7 +98,7 @@ export default function ScanTutorial({ mode, open, onClose, hidden, onHidden, on
         <Dialog.Overlay className="fixed inset-0 z-[70] bg-black/80" />
         <Dialog.Content aria-describedby={undefined} data-testid="scan-tutorial"
           className="fixed inset-0 z-[70] flex items-center justify-center p-3 focus:outline-none sm:p-6"
-          style={{ paddingTop: "max(env(safe-area-inset-top), 0.75rem)", paddingBottom: "max(env(safe-area-inset-bottom), 0.75rem)" }}
+          style={{ paddingTop: "max(0.75rem, var(--sat))", paddingBottom: "max(0.75rem, var(--sab))", paddingLeft: "max(0.75rem, var(--sal))", paddingRight: "max(0.75rem, var(--sar))" }}
           onPointerDownOutside={e => e.preventDefault()} onInteractOutside={e => e.preventDefault()}>
           <Slides mode={mode} onClose={onClose} hidden={hidden} onHidden={onHidden} onMoreTips={onMoreTips} />
         </Dialog.Content>

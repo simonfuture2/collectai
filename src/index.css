@@ -7,6 +7,11 @@
 @layer base {
   /* LIGHT THEME (default) — applied when .dark is NOT present */
   :root {
+    /* Screen-edge insets. The Android app supplies --safe-area-inset-*; browsers fall back to env(). Use these, never raw env(). */
+    --sat: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+    --sab: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+    --sal: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
+    --sar: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
     --bg-base: 0 0% 100%;
     --bg-surface: 240 10% 97%;
     --border-subtle: 240 6% 90%;
@@ -238,3 +243,7 @@
 @media (prefers-reduced-motion: reduce) {
   .home-video-footage { transition: none; }
 }
+
+/* Page headers keep clear of the status bar: a transparent top border adds the inset without touching each header's own padding. */
+:root header { border-top: var(--sat) solid transparent; }
+:root header.h-14 { height: calc(3.5rem + var(--sat)); }

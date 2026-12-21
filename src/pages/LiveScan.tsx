@@ -28,12 +28,16 @@ import ReviewSheet from "@/components/live/ReviewSheet";
 import HelpSheet from "@/components/live/HelpSheet";
 import ScanTutorial from "@/components/live/ScanTutorial";
 import { useScanTutorial } from "@/hooks/use-scan-tutorial";
+import { usePageScrollLock } from "@/hooks/use-page-scroll-lock";
 import { isDuplicateTile, MODE_LABEL, selectedOf, type LiveTile, type ScanMode } from "@/components/live/types";
 
 const LS = { lang: "live_lang", game: "live_game", sound: "live_sound", mode: "live_mode", camOk: "live_cam_ok" };
 const TRAY_FULL_TEXT = "Tray full – remove a card or tap the arrow to review.";
 const ls = (k: string, d: string) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
 const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
+
+const CAMERA_BLOCKED_TEXT = "Camera is blocked. Open Settings > Safari (or Chrome) > Camera and choose Allow, then come back.";
+const NO_CAMERA_TEXT = "No camera found.";
 
 type Perm = "checking" | "intro" | "starting" | "live" | "denied" | "nocamera";
 
@@ -150,6 +154,8 @@ export default function LiveScan() {
     });
   }, [userId]);
 
+  usePageScrollLock();
+
   /* ------------------------------ camera ------------------------------ */
   const stopCamera = useCallback(() => {
     streamRef.current?.getTracks().forEach(t => t.stop());
@@ -158,9 +164,11 @@ export default function LiveScan() {
   }, []);
 
   const startCamera = useCallback(async () => {
+    // The camera request is the very first thing that runs, inside the tap itself: iPhone only shows its prompt then.
+    const request = navigator.mediaDevices.getUserMedia(CAMERA_CONSTRAINTS);
     setPerm("starting");
     try {
-      const stream = await navigator.mediaDevices.getUserMedia(CAMERA_CONSTRAINTS);
+      const stream = await request;
       streamRef.current = stream;
       lsSet(LS.camOk, "1");
       const v = videoRef.current;
@@ -746,8 +754,13 @@ export default function LiveScan() {
   const d = sc.debug;
 
   /* ------------------------------ controls (shared by portrait and landscape) ------------------------------ */
-  const safeTop = "max(env(safe-area-inset-top), 0.75rem)", safeBottom = "max(env(safe-area-inset-bottom), 0.75rem)";
-  const tap = "cam-glass flex min-h-12 items-center justify-center rounded-full";
+  const safeTop = "max(1rem, var(--sat))", safeBottom = "max(1rem, var(--sab))";
+  const safeLeft = "max(0.75rem, var(--sal))", safeRight = "max(0.75rem, var(--sar))";
+  // Every control sits in a z-30 layer whose wrappers ignore taps; only the controls themselves take them.
+  const tap = "cam-glass pointer-events-auto flex min-h-12 items-center justify-center rounded-full";
+  const hasTiles = tiles.length > 0;
+  // Short phones: the side icon column would run into the bottom controls, so the icons join the row above the tray.
+  const compact = !land && view.bottom > 0 && view.bottom - view.h * 0.25 < (torchCap ? 4 : 3) * 56;
   const live = perm === "live";
   const centre = { left: box.x + box.w / 2, top: box.y + box.h / 2 };
 
@@ -785,12 +798,12 @@ export default function LiveScan() {
   );
   const shutterBtn = (
     <button type="button" aria-label="Capture" onClick={shutter} disabled={!live || scanKind === "barcode" || busy || !!rejection || trayFull}
-      className="flex h-[4.5rem] w-[4.5rem] shrink-0 items-center justify-center rounded-full border-4 border-[hsl(var(--cam-fg))] disabled:opacity-40">
+      className="pointer-events-auto flex h-[4.5rem] w-[4.5rem] shrink-0 items-center justify-center rounded-full border-4 border-[hsl(var(--cam-fg))] disabled:opacity-40">
       <span className={`h-14 w-14 rounded-full ${pill.state === "capturing" ? "cam-ok-bg" : "bg-[hsl(var(--cam-fg))]"}`} />
     </button>
   );
   const kindToggle = (
-    <div className={`cam-glass flex shrink-0 overflow-hidden text-xs font-medium ${land ? "flex-col rounded-3xl" : "rounded-full"}`}>
+    <div className={`cam-glass pointer-events-auto flex shrink-0 overflow-hidden text-xs font-medium ${land ? "flex-col rounded-3xl" : "rounded-full"}`}>
       {(["card", "barcode"] as const).map(k => (
         <button key={k} type="button" aria-pressed={scanKind === k} onClick={() => setScanKind(k)}
           className={`min-h-12 px-2 ${land ? "w-[4.5rem]" : "min-w-14"} ${scanKind === k ? "bg-[hsl(var(--cam-fg))] text-[hsl(var(--cam-bg))]" : ""}`}>{k === "card" ? "Card" : "Barcode"}</button>
@@ -799,19 +812,22 @@ export default function LiveScan() {
   );
   const reviewBtn = (
     <button type="button" aria-label="Review scans" disabled={!done.length} onClick={() => setReviewOpen(true)}
-      className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full gradient-primary disabled:opacity-40"><ArrowRight className="h-5 w-5" /></button>
+      className="pointer-events-auto flex h-12 w-12 shrink-0 items-center justify-center rounded-full gradient-primary disabled:opacity-40"><ArrowRight className="h-5 w-5" /></button>
   );
   const tray = (vertical: boolean) => <ResultsStrip tiles={tiles} vertical={vertical} onOpen={(t) => setOpenId(t.id)} onRemove={removeTile} />;
 
   /* ------------------------------ render ------------------------------ */
   return (
-    <div ref={rootRef} data-guide={view.w ? [box.x, box.y, box.w, box.h].map(Math.round).join(",") : undefined} className="cam-surface fixed inset-0 z-40 overflow-hidden select-none touch-manipulation">
-      <video ref={videoRef} playsInline muted autoPlay className="absolute inset-0 h-full w-full object-cover" />
-      <canvas ref={overlayRef} className="pointer-events-none absolute inset-0 h-full w-full" />
+    <div ref={rootRef} data-guide={view.w ? [box.x, box.y, box.w, box.h].map(Math.round).join(",") : undefined} className="cam-surface fixed inset-x-0 top-0 z-40 h-[100dvh] overflow-hidden select-none touch-manipulation">
+      {/* Camera layer: picture and outline only. It never takes a tap. */}
+      <div className="pointer-events-none absolute inset-0 touch-none">
+        <video ref={videoRef} autoPlay playsInline muted className="pointer-events-none absolute inset-0 h-full w-full object-cover" />
+        <canvas ref={overlayRef} className="pointer-events-none absolute inset-0 h-full w-full" />
+      </div>
       <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={onGallery} />
 
       {isAdmin && debugOn && (
-        <div data-testid="live-debug" className="pointer-events-none absolute left-1/2 top-2 z-10 -translate-x-1/2 rounded-md cam-glass px-2 py-1 font-mono text-[10px] leading-tight" style={{ marginTop: "env(safe-area-inset-top)" }}>
+        <div data-testid="live-debug" className="pointer-events-none absolute left-1/2 top-2 z-10 -translate-x-1/2 rounded-md cam-glass px-2 py-1 font-mono text-[10px] leading-tight" style={{ marginTop: "var(--sat)" }}>
           <div>manual shutter · state {sc.phase}</div>
           <div>fps {d.fps} · det {d.detMs}ms · {cvState === "ready" && !slowRef.current ? "opencv" : cvState === "loading" ? "guides (cv loading)" : "guides"}</div>
           <div>card {d.found ? "yes" : "no"} {d.area}% · sharp {d.sharpness} · motion {d.motion}</div>
@@ -820,31 +836,30 @@ export default function LiveScan() {
         </div>
       )}
 
-      {/* Permission / loading states */}
+      {/* Permission / loading states: placed between the top bar and the bottom block so nothing can cover them. */}
       {!live && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center px-8 text-center">
-          {perm === "checking" || perm === "starting" ? (
-            <><Loader2 className="h-8 w-8 animate-spin" /><p className="mt-3 text-sm cam-muted">Starting camera…</p></>
-          ) : perm === "intro" ? (
-            <>
-              <div className="mb-5 flex h-20 w-20 items-center justify-center rounded-full gradient-primary"><Camera className="h-9 w-9" /></div>
-              <h1 className="font-display text-2xl font-bold">Scan cards with your camera</h1>
-              <p className="mt-2 text-sm cam-muted">MyCollectAI uses your camera to scan cards.</p>
-              <Button className="mt-6 h-14 w-full max-w-xs gradient-primary text-base" onClick={startCamera}>Allow camera</Button>
-            </>
-          ) : (
-            <>
-              <h1 className="font-display text-xl font-bold">{perm === "denied" ? "Camera access is off" : "No camera found"}</h1>
-              {perm === "denied" && (
-                <div className="mt-4 grid w-full max-w-sm grid-cols-2 gap-3 text-left text-xs">
-                  <div className="cam-glass rounded-xl p-3"><p className="mb-1 font-semibold">iPhone and iPad</p><ol className="list-decimal space-y-0.5 pl-4 cam-muted"><li>Open Settings</li><li>Safari (or MyCollectAI)</li><li>Camera → Allow</li><li>Come back and reload</li></ol></div>
-                  <div className="cam-glass rounded-xl p-3"><p className="mb-1 font-semibold">Android</p><ol className="list-decimal space-y-0.5 pl-4 cam-muted"><li>Tap the lock by the address</li><li>Permissions</li><li>Camera → Allow</li><li>Reload the page</li></ol></div>
-                </div>
-              )}
-              <Button className="mt-6 h-14 w-full max-w-xs gradient-primary text-base" onClick={() => fileRef.current?.click()}><ImageIcon className="mr-2 h-5 w-5" />Choose a photo instead</Button>
-              {perm === "denied" && <Button variant="ghost" className="mt-2 h-12 px-6" onClick={startCamera}>Try again</Button>}
-            </>
-          )}
+        <div data-testid="camera-panel" className="absolute z-30 overflow-y-auto"
+          style={land
+            ? { top: 0, bottom: 0, left: `calc(${safeLeft} + ${hasTiles ? "14rem" : "9rem"})`, right: `calc(${safeRight} + 9rem)` }
+            : { left: 0, right: 0, top: `calc(${safeTop} + 3.5rem)`, bottom: view.h ? Math.max(0, view.h - view.bottom) : 0 }}>
+          <div className="flex min-h-full flex-col items-center justify-center px-6 py-3 text-center">
+            {perm === "checking" || perm === "starting" ? (
+              <><Loader2 className="h-8 w-8 animate-spin" /><p className="mt-3 text-sm cam-muted">Starting camera…</p></>
+            ) : perm === "intro" ? (
+              <>
+                <div className="mb-5 flex h-20 w-20 shrink-0 items-center justify-center rounded-full gradient-primary"><Camera className="h-9 w-9" /></div>
+                <h1 className="font-display text-2xl font-bold">Scan cards with your camera</h1>
+                <p className="mt-2 text-sm cam-muted">MyCollectAI uses your camera to scan cards.</p>
+                <Button className="mt-6 h-14 w-full max-w-xs shrink-0 gradient-primary text-base" onClick={() => void startCamera()}>Allow camera</Button>
+              </>
+            ) : (
+              <>
+                <p role="alert" className="max-w-sm font-display text-xl font-bold leading-snug">{perm === "denied" ? CAMERA_BLOCKED_TEXT : NO_CAMERA_TEXT}</p>
+                <Button className="mt-6 h-14 w-full max-w-xs shrink-0 gradient-primary text-base" onClick={() => fileRef.current?.click()}><ImageIcon className="mr-2 h-5 w-5" />Choose a photo instead</Button>
+                {perm === "denied" && <Button variant="ghost" className="mt-2 h-12 shrink-0 px-6" onClick={() => void startCamera()}>Try again</Button>}
+              </>
+            )}
+          </div>
         </div>
       )}
 
@@ -860,7 +875,7 @@ export default function LiveScan() {
         </div>
       )}
       {live && rejection && (
-        <div role="alertdialog" aria-label="Scan not accepted" className="absolute z-20 flex w-[min(28rem,80vw)] -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-5 rounded-3xl cam-glass px-6 py-7 text-center" style={centre}>
+        <div role="alertdialog" aria-label="Scan not accepted" className="absolute z-30 flex w-[min(28rem,80vw)] -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-5 rounded-3xl cam-glass px-6 py-7 text-center" style={centre}>
           <p className="font-display text-2xl font-bold leading-snug sm:text-3xl">{rejection}</p>
           <Button className="h-14 gradient-primary px-10 text-lg text-primary-foreground" onClick={tryAgain}>Try again</Button>
         </div>
@@ -869,14 +884,15 @@ export default function LiveScan() {
       {land ? (
         <>
           {/* Left column: mode, tray, gallery and game */}
-          <div data-testid="left-rail" className="absolute bottom-0 top-0 flex w-[13.5rem] flex-col gap-2" style={{ left: "max(env(safe-area-inset-left), 0.75rem)", paddingTop: safeTop, paddingBottom: safeBottom }}>
+          <div data-testid="left-rail" className="pointer-events-none absolute bottom-0 top-0 z-30 flex w-[13.5rem] flex-col gap-2" style={{ left: safeLeft, paddingTop: safeTop, paddingBottom: safeBottom }}>
             <div className="self-start">{modeBtn}</div>
-            <div className="min-h-0 flex-1">{tray(true)}</div>
-            <div className="flex items-center gap-2">{galleryBtn}<div className="min-w-0 flex-1 [&>button]:w-full">{gameBtn}</div></div>
+            <div className="min-h-0 flex-1">{(live || hasTiles) && <div className="pointer-events-auto h-full">{tray(true)}</div>}</div>
+            {live && <div className="flex items-center gap-2">{galleryBtn}<div className="min-w-0 flex-1 [&>button]:w-full">{gameBtn}</div></div>}
           </div>
           {/* Right column: shutter side, then close and icons */}
-          <div data-testid="right-rail" className="absolute bottom-0 top-0 flex gap-2" style={{ right: "max(env(safe-area-inset-right), 0.75rem)", paddingTop: safeTop, paddingBottom: safeBottom }}>
-            <div className="flex flex-col items-center justify-between">{kindToggle}{shutterBtn}{reviewBtn}</div>
+          <div data-testid="right-rail" className="pointer-events-none absolute bottom-0 top-0 z-30 flex gap-2" style={{ right: safeRight, paddingTop: safeTop, paddingBottom: safeBottom }}>
+            {live ? <div className="flex flex-col items-center justify-between">{kindToggle}{shutterBtn}{reviewBtn}</div>
+              : hasTiles && <div className="flex flex-col items-center justify-end">{reviewBtn}</div>}
             <div className="flex flex-col items-center gap-2">{closeBtn}{icons}</div>
           </div>
           {/* Hint line right under the frame */}
@@ -884,18 +900,29 @@ export default function LiveScan() {
         </>
       ) : (
         <>
-          <div className="absolute inset-x-0 top-0 flex items-center justify-between px-3" style={{ paddingTop: safeTop }}>{modeBtn}{closeBtn}</div>
-          {live && <div className="absolute right-3 top-1/4 flex flex-col gap-2">{icons}</div>}
-          <div ref={bottomRef} className="absolute inset-x-0 bottom-0 px-3" style={{ paddingBottom: safeBottom }}>
-            {/* Hint line right under the frame; fixed height so the frame never jumps when the text changes. */}
-            <div className="mb-2 flex h-12 items-center justify-center">{hint}</div>
-            <div className="mb-2 flex items-center justify-between gap-2">{galleryBtn}{kindToggle}</div>
-            {tray(false)}
-            <div className="mt-3 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-              <div className="min-w-0 justify-self-start">{gameBtn}</div>
-              {shutterBtn}
-              <div className="justify-self-end">{reviewBtn}</div>
-            </div>
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center justify-between" style={{ paddingTop: safeTop, paddingLeft: safeLeft, paddingRight: safeRight }}>{modeBtn}{closeBtn}</div>
+          {live && !compact && <div className="pointer-events-none absolute top-1/4 z-30 flex flex-col gap-2" style={{ right: safeRight }}>{icons}</div>}
+          <div ref={bottomRef} className="pointer-events-none absolute inset-x-0 bottom-0 z-30" style={{ paddingBottom: safeBottom, paddingLeft: safeLeft, paddingRight: safeRight }}>
+            {live && (
+              <>
+                {/* Hint line right under the frame; fixed height so the frame never jumps when the text changes. */}
+                <div className="mb-2 flex h-12 items-center justify-center">{hint}</div>
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  {galleryBtn}
+                  {compact && <div className="pointer-events-auto flex min-w-0 flex-1 justify-center gap-2 overflow-x-auto">{icons}</div>}
+                  {kindToggle}
+                </div>
+              </>
+            )}
+            {/* Until the camera is on, only saved scans and the review arrow stay. */}
+            {(live || hasTiles) && <div className="pointer-events-auto">{tray(false)}</div>}
+            {live ? (
+              <div className="mt-3 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+                <div className="min-w-0 justify-self-start">{gameBtn}</div>
+                {shutterBtn}
+                <div className="justify-self-end">{reviewBtn}</div>
+              </div>
+            ) : hasTiles && <div className="mt-3 flex justify-end">{reviewBtn}</div>}
           </div>
         </>
       )}
@@ -952,5 +979,5 @@ export default function LiveScan() {
 }
 
 function RoundBtn({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
-  return <button type="button" aria-label={label} title={label} onClick={onClick} className="cam-glass flex h-12 w-12 shrink-0 items-center justify-center rounded-full">{children}</button>;
+  return <button type="button" aria-label={label} title={label} onClick={onClick} className="cam-glass pointer-events-auto flex h-12 w-12 shrink-0 items-center justify-center rounded-full">{children}</button>;
 }

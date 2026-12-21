@@ -67,7 +67,7 @@ export function BottomNav() {
   useEffect(() => {
     if (!visible) return;
     const prev = document.body.style.paddingBottom;
-    document.body.style.paddingBottom = "calc(6rem + env(safe-area-inset-bottom))";
+    document.body.style.paddingBottom = "calc(6rem + var(--sab))";
     return () => {
       document.body.style.paddingBottom = prev;
     };
@@ -81,7 +81,7 @@ export function BottomNav() {
     <nav
       aria-label="Primary"
       className="fixed inset-x-0 bottom-0 z-50 pointer-events-none"
-      style={{ paddingBottom: "max(env(safe-area-inset-bottom), 0.5rem)" }}
+      style={{ paddingBottom: "max(0.5rem, var(--sab))", paddingLeft: "var(--sal)", paddingRight: "var(--sar)" }}
     >
       <div className="mx-auto max-w-md px-4">
         <div

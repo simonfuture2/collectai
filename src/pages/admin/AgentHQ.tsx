@@ -174,7 +174,7 @@ export default function AgentHQ({ section }: { section?: AgentSection } = {}) {
         {tab === "videos" && <VideosTab />}
       </main>
 
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-border bg-background/95 backdrop-blur pb-[env(safe-area-inset-bottom)]">
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-border bg-background/95 backdrop-blur pb-[var(--sab)]">
         <div className="grid grid-cols-5">
           {tabs.map((t) => (
             <button key={t.id} onClick={() => setTab(t.id)}

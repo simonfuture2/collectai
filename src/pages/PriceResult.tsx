@@ -171,7 +171,7 @@ const PriceResult = () => {
   const subtitle = [c?.set ?? reading.set, (c?.number ?? reading.number) ? `#${c?.number ?? reading.number}` : null].filter(Boolean).join(" · ");
 
   return (
-    <div className="min-h-screen bg-background pb-[calc(19rem+env(safe-area-inset-bottom))]">
+    <div className="min-h-screen bg-background pb-[calc(19rem+var(--sab))]">
       <SEO title="Price Check | MyCollectAI" description="PriceCharting value for your card." path="/price" noIndex />
       <header className="sticky top-0 z-20 bg-background/90 backdrop-blur border-b border-border">
         <div className="mx-auto max-w-md px-3 py-2 flex items-center gap-2">
@@ -261,7 +261,7 @@ const PriceResult = () => {
       </main>
 
       {!loading && (
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background/95 backdrop-blur pb-[env(safe-area-inset-bottom)]">
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background/95 backdrop-blur pb-[var(--sab)]">
           <div className="mx-auto max-w-md">
             {candidates.length > 0 && (
               <div className="flex gap-2 overflow-x-auto snap-x snap-mandatory px-4 pt-3 pb-1 scrollbar-none" aria-label="Possible matches">

@@ -1,3 +1,4 @@
 - Scanner search pages: src/lib/scannerPages.ts; routes/FAQ map over SCANNER_PAGES.
 - Public nav/footer links: only src/lib/siteNav.ts; pages use PublicHeader.
 - Scan cameras: both scan screens take constraints and the full-size still from src/lib/cameraStill.ts; frame position (guideBox) and crop padding are tested helpers in liveDetect.ts.
+- Screen edges: use --sat/--sab/--sal/--sar from index.css, never raw env(safe-area-*); the Android app fills --safe-area-inset-* and browsers fall back to env(). On scan screens the camera layer is pointer-events-none and every control sits at z-30.

@@ -356,7 +356,7 @@ const Landing = () => {
         className={`md:hidden fixed inset-x-0 bottom-0 z-40 p-3 bg-background/90 backdrop-blur border-t border-border transition-transform duration-300 ${
           pastHero && !demoVisible ? "translate-y-0" : "translate-y-full"
         }`}
-        style={{ paddingBottom: "calc(0.75rem + env(safe-area-inset-bottom))" }}
+        style={{ paddingBottom: "calc(0.75rem + var(--sab))" }}
         aria-hidden={!(pastHero && !demoVisible)}
       >
         <Button onClick={tryScan} className="w-full gradient-primary py-6 text-base rounded-xl">
