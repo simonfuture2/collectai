@@ -48,7 +48,9 @@ export default function EmailHealthCard() {
     setBusy(true);
     const { data, error } = await supabase.functions.invoke("weekly-summary", { body: { to: to.trim() } });
     setBusy(false);
-    if (error) toast.error("Couldn't send the summary"); else toast.success(`Summary queued to ${(data as { to: string }).to}`);
+    if (error) toast.error("Couldn't send the summary");
+    else if ((data as { reason?: string }).reason === "recipient_suppressed") toast.error("This address has unsubscribed or can't receive email");
+    else toast.success(`Summary sent to ${(data as { to: string }).to}`);
   };
   const resume = async () => { await supabase.rpc("deliverability_resume_broadcasts"); toast.success("Broadcasts resumed"); load(); };
 

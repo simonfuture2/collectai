@@ -1,7 +1,8 @@
 // Monday 8:00 ET summary email to the owner: last week's numbers, top replies needing attention,
-// partners activated and sending health warnings. Internal account email via the email queue.
+// partners activated and sending health warnings. Internal account email via Lovable email.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
+import { EmailAPIError, sendLovableEmail } from "npm:@lovable.dev/email-js@0.17.0";
 import { authenticateCronRequest } from "../_shared/cron-auth.ts";
 import { isMondayEightET, trend } from "../_shared/deliverability.ts";
 
@@ -61,19 +62,49 @@ Deno.serve(async (request) => {
   ];
   const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#111;line-height:1.5">${lines.map((l) => l ? `<div>${esc(l)}</div>` : "<br>").join("")}</div>`;
   const week = since.toISOString().slice(0, 10);
-  const id = `weekly-summary-${week}-${to}`;
-  // Account emails must carry an unsubscribe token; reuse the recipient's or make one.
-  let token = (await db.from("email_unsubscribe_tokens").select("token").eq("email", to.toLowerCase()).is("used_at", null).limit(1).maybeSingle()).data?.token as string | undefined;
-  if (!token) {
-    token = Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => b.toString(16).padStart(2, "0")).join("");
-    await db.from("email_unsubscribe_tokens").insert({ token, email: to.toLowerCase() });
+  const id = body.force ? `weekly-summary-${week}-${Date.now()}` : `weekly-summary-${week}`;
+  const logSend = async (status: "sent" | "suppressed" | "failed", errorMessage?: string) => {
+    const { error: logError } = await db.from("email_send_log").insert({
+      message_id: id,
+      template_name: "weekly-summary",
+      recipient_email: to,
+      status,
+      error_message: errorMessage?.slice(0, 1000) ?? null,
+    });
+    if (logError) console.error("Weekly summary send log failed", { code: logError.code, message: logError.message });
+  };
+
+  try {
+    const apiKey = Deno.env.get("LOVABLE_API_KEY");
+    if (!apiKey) throw new Error("LOVABLE_API_KEY is not configured");
+    const request = {
+      to,
+      from: "MyCollectAI <reports@notify.mycollectai.com>",
+      sender_domain: "notify.mycollectai.com",
+      subject: `MyCollectAI weekly summary: ${t.replies ?? 0} replies, ${t.signups ?? 0} sign-ups${warnings.length ? " ⚠" : ""}`,
+      html,
+      text: lines.join("\n"),
+      purpose: "transactional" as const,
+      label: "weekly-summary",
+      idempotency_key: id,
+      message_id: id,
+    };
+    const options = { apiKey, sendUrl: Deno.env.get("LOVABLE_SEND_URL") };
+    try {
+      await sendLovableEmail(request, options);
+    } catch (sendError) {
+      if (!(sendError instanceof EmailAPIError) || sendError.status !== 429) throw sendError;
+      const waitSeconds = sendError.retryAfterSeconds ?? 60;
+      await new Promise((resolve) => setTimeout(resolve, waitSeconds * 1000));
+      await sendLovableEmail(request, options);
+    }
+    await logSend("sent");
+    return J({ ok: true, sent: true, to, warnings: warnings.length, replies: top.length });
+  } catch (sendError) {
+    const message = sendError instanceof Error ? sendError.message : String(sendError);
+    const suppressed = sendError instanceof EmailAPIError && sendError.code === "recipient_suppressed";
+    await logSend(suppressed ? "suppressed" : "failed", message);
+    if (suppressed) return J({ ok: true, sent: false, reason: "recipient_suppressed", to, warnings: warnings.length, replies: top.length });
+    return J({ error: message }, { status: 500 });
   }
-  const { error: qErr } = await db.rpc("enqueue_email", { queue_name: "transactional_emails", payload: {
-    to, from: "MyCollectAI <reports@notify.mycollectai.com>", sender_domain: "notify.mycollectai.com",
-    subject: `MyCollectAI weekly summary: ${t.replies ?? 0} replies, ${t.signups ?? 0} sign-ups${warnings.length ? " ⚠" : ""}`,
-    html, text: lines.join("\n"), purpose: "transactional", label: "weekly-summary", unsubscribe_token: token,
-    idempotency_key: body.force ? `${id}-${Date.now()}` : id, message_id: body.force ? `${id}-${Date.now()}` : id, queued_at: now.toISOString(),
-  } });
-  if (qErr) return J({ error: qErr.message }, { status: 500 });
-  return J({ ok: true, to, warnings: warnings.length, replies: top.length });
 });
