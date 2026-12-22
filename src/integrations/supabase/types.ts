@@ -3391,24 +3391,12 @@ export type Database = {
         }[]
       }
       deduct_credit: { Args: { _user_id: string }; Returns: number }
-      delete_email: {
-        Args: { message_id: number; queue_name: string }
-        Returns: boolean
-      }
       deliverability_enforce_inbox: { Args: { _acc: string }; Returns: string }
       deliverability_resume_broadcasts: {
         Args: Record<PropertyKey, never>
         Returns: undefined
       }
       deliverability_status: { Args: Record<PropertyKey, never>; Returns: Json }
-      email_queue_dispatch: {
-        Args: Record<PropertyKey, never>
-        Returns: undefined
-      }
-      enqueue_email: {
-        Args: { payload: Json; queue_name: string }
-        Returns: number
-      }
       inbox_health: { Args: Record<PropertyKey, never>; Returns: Json }
       inbox_stats: { Args: { _acc: string; _since: string }; Returns: Json }
       is_admin: { Args: { _user_id: string }; Returns: boolean }
@@ -3433,15 +3421,6 @@ export type Database = {
           image_url: string
           rarity: string
         }[]
-      }
-      move_to_dlq: {
-        Args: {
-          dlq_name: string
-          message_id: number
-          payload: Json
-          source_queue: string
-        }
-        Returns: number
       }
       partner_approve_page: { Args: { _shop: string }; Returns: undefined }
       partner_claim_invites: {
@@ -3489,14 +3468,6 @@ export type Database = {
           top1_pct: number
           top3_pct: number
           total: number
-        }[]
-      }
-      read_email_batch: {
-        Args: { batch_size: number; queue_name: string; vt: number }
-        Returns: {
-          message: Json
-          msg_id: number
-          read_ct: number
         }[]
       }
       refund_demo_scan: { Args: { _ip_hash: string }; Returns: undefined }
