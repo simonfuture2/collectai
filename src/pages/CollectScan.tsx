@@ -8,7 +8,9 @@ import {
   backStep, cleanCardName, isResumable, nextAfterSave, numberOfTotal, resumeStep, stepLabel, toQueue,
   type CollectStep, type QueueItem, type Side,
 } from "@/lib/collectFlow";
-import { createDraft, discardDraft, saveDraftPhoto, type CollectDraft } from "@/lib/collectPhotos";
+import { createDraft, discardDraft, readDraftPhoto, saveDraftPhoto, type CollectDraft } from "@/lib/collectPhotos";
+import { cropToBox, findCorners, loadPhoto, toJpeg, upright } from "@/lib/cardCrop";
+import { EDGES_TEXT } from "@/lib/scanRejection";
 import type { CollectOption, CollectResult } from "@/lib/collectVerify";
 import { CAMERA_CONSTRAINTS, enableContinuousFocus, takeStill } from "@/lib/cameraStill";
 import HelpSheet from "@/components/live/HelpSheet";
@@ -67,6 +69,7 @@ export default function CollectScan() {
   const [shots, setShots] = useState<{ front: Shot | null; back: Shot | null }>({ front: null, back: null });
   const [save, setSave] = useState<{ front: SaveState; back: SaveState }>({ front: "idle", back: "idle" });
   const [notice, setNotice] = useState<string | null>(null);
+  const [preparing, setPreparing] = useState(false);
   const [result, setResult] = useState<CollectResult | null>(null);
   const [checkError, setCheckError] = useState<string | null>(null);
   const [pickOpen, setPickOpen] = useState(false);
@@ -175,20 +178,36 @@ export default function CollectScan() {
   };
 
   const shoot = async (side: Side) => {
-    let blob: Blob | null = null;
+    if (!userId) return;
+    let still: HTMLCanvasElement | null = null;
+    let file: Blob | null = null;
     const v = videoRef.current;
     if (cam === "live" && v && v.videoWidth > 0) {
       // One full-size still per tap: the camera's photo mode where there is one, else the full live picture.
-      const canvas = await takeStill(streamRef.current?.getVideoTracks()[0], v);
-      if (canvas) blob = await new Promise(res => canvas.toBlob(res, "image/jpeg", 0.95));
+      still = await takeStill(streamRef.current?.getVideoTracks()[0], v);
     } else {
-      blob = await pickBackPhoto(); // the phone's own camera, when the in-page camera is blocked
+      file = await pickBackPhoto(); // the phone's own camera or library, when the in-page camera is blocked
+      if (file) still = await loadPhoto(file).catch(() => null);
     }
-    if (!blob) return;
-    setNotice(null);
-    setShots(prev => { if (prev[side]?.blob) URL.revokeObjectURL(prev[side]!.url); return { ...prev, [side]: { blob, url: URL.createObjectURL(blob!) } }; });
-    setSave(prev => ({ ...prev, [side]: "idle" }));
-    setStep(side === "front" ? "checkFront" : "checkBack");
+    if (!still) return;
+    setNotice(null); setPreparing(true);
+    try {
+      // The draft starts with the first photo, so its untouched copy has a place to live.
+      const current = draft ?? await createDraft({ pricecharting_id: item?.productId ?? null, finish: item?.finish ?? null });
+      if (!draft) setDraft(current);
+      const original = file ?? await toJpeg(still, 0.95);
+      const [found, read] = await Promise.all([findCorners(still), readDraftPhoto(userId, current, side, original)]);
+      const card = found ?? cropToBox(still, read.box_2d);
+      if (!card) { setNotice(EDGES_TEXT); return; }
+      // What the user approves next is exactly what gets saved: just the card, upright.
+      const blob = await toJpeg(upright(card, read.rotation_needed));
+      setShots(prev => { if (prev[side]?.blob) URL.revokeObjectURL(prev[side]!.url); return { ...prev, [side]: { blob, url: URL.createObjectURL(blob) } }; });
+      setSave(prev => ({ ...prev, [side]: "idle" }));
+      setStep(side === "front" ? "checkFront" : "checkBack");
+    } catch (e) {
+      console.error(`[collect] ${side} photo not prepared`, e);
+      setNotice((e as Error)?.message || "We couldn't get your photo ready. Please try again.");
+    } finally { setPreparing(false); }
   };
 
   /* ------------------------------ saving ------------------------------ */
@@ -418,8 +437,9 @@ export default function CollectScan() {
         ) : cameraStep ? (
           <div className="flex shrink-0 flex-col items-center gap-3 landscape:w-80 landscape:justify-center">
             {notice && <p role="alert" className="rounded-2xl bg-destructive/25 px-4 py-3 text-center text-lg font-semibold">{notice}</p>}
-            <h1 className="text-center font-display text-2xl font-bold">{step === "front" ? "Take a photo of the FRONT." : "Take a photo of the BACK."}</h1>
-            <button type="button" aria-label={step === "front" ? "Take front photo" : "Take back photo"} disabled={cam === "starting"}
+            {preparing && <p role="status" className="flex min-h-14 items-center justify-center gap-3 text-2xl font-bold"><Loader2 className="h-6 w-6 animate-spin" /> Getting your photo ready...</p>}
+            {!preparing && <h1 className="text-center font-display text-2xl font-bold">{notice === EDGES_TEXT ? "Retake the photo." : step === "front" ? "Take a photo of the FRONT." : "Take a photo of the BACK."}</h1>}
+            <button type="button" aria-label={notice === EDGES_TEXT ? "Retake" : step === "front" ? "Take front photo" : "Take back photo"} disabled={cam === "starting" || preparing}
               onClick={() => void takePhoto(step as Side)}
               className="flex h-20 w-20 items-center justify-center rounded-full border-4 border-[hsl(var(--cam-fg))] disabled:opacity-40">
               <span className="flex h-16 w-16 items-center justify-center rounded-full bg-[hsl(var(--cam-fg))]"><Camera className="h-7 w-7 text-[hsl(var(--cam-bg))]" /></span>

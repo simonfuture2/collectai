@@ -1,24 +1,11 @@
 // Browser side of the Add to Collection photo saves: shrink, upload, then record on the draft.
 import { supabase } from "@/integrations/supabase/client";
-import { draftPhotoPath, fitWithin, PHOTO_QUALITY, type Side } from "@/lib/collectFlow";
+import { draftPhotoPath, originalPhotoPath, type Side } from "@/lib/collectFlow";
 
 export type CollectDraft = {
   id: string; user_id: string; front_path: string | null; back_path: string | null; status: string;
   extracted: any; pricecharting_id: number | null; finish: string | null; card_id: string | null;
 };
-
-/** JPEG at most 2000 px on the long edge, quality about 0.85. */
-export async function compressPhoto(source: Blob): Promise<Blob> {
-  const bitmap = await createImageBitmap(source);
-  const { width, height } = fitWithin(bitmap.width, bitmap.height);
-  const canvas = document.createElement("canvas");
-  canvas.width = width; canvas.height = height;
-  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, width, height);
-  bitmap.close?.();
-  const out: Blob | null = await new Promise(res => canvas.toBlob(res, "image/jpeg", PHOTO_QUALITY));
-  if (!out) throw new Error("Could not prepare the photo");
-  return out;
-}
 
 /** Starts the draft record for one card (with the card handed over from Price Check, if any). */
 export async function createDraft(start: { pricecharting_id: number | null; finish: string | null }): Promise<CollectDraft> {
@@ -27,11 +14,28 @@ export async function createDraft(start: { pricecharting_id: number | null; fini
   return data as CollectDraft;
 }
 
-/** Uploads one side and records it on the draft. Throws on any failure; nothing is swallowed. */
+/**
+ * Keeps the untouched photo, then asks where the card is in it and which way up it goes.
+ * Throws with a sentence the screen can show; nothing is swallowed.
+ */
+export async function readDraftPhoto(userId: string, d: CollectDraft, side: Side, original: Blob): Promise<{ box_2d: unknown; rotation_needed: number }> {
+  const up = await supabase.storage.from("card-images")
+    .upload(originalPhotoPath(userId, d.id, side), original, { contentType: original.type || "image/jpeg", upsert: true });
+  if (up.error) throw new Error("Couldn't save your photo. Check your connection and try again.");
+  const { data, error } = await supabase.functions.invoke("verify-collect-photos", { body: { draftId: d.id, action: "prepare", side } });
+  if (error || data?.error) {
+    let message = typeof data?.error === "string" ? data.error : "We couldn't get your photo ready. Please try again.";
+    const ctx = (error as { context?: Response } | null)?.context;
+    if (ctx) { try { const body = await ctx.clone().json(); if (typeof body?.error === "string") message = body.error; } catch { /* not JSON */ } }
+    throw new Error(message);
+  }
+  return { box_2d: data?.box_2d ?? null, rotation_needed: Number(data?.rotation_needed) || 0 };
+}
+
+/** Uploads one side (the cropped, upright photo the user approved) and records it on the draft. Throws on any failure; nothing is swallowed. */
 export async function saveDraftPhoto(userId: string, d: CollectDraft, side: Side, photo: Blob): Promise<CollectDraft> {
-  const small = await compressPhoto(photo);
   const path = draftPhotoPath(userId, d.id, side);
-  const up = await supabase.storage.from("card-images").upload(path, small, { contentType: "image/jpeg", upsert: true });
+  const up = await supabase.storage.from("card-images").upload(path, photo, { contentType: "image/jpeg", upsert: true });
   if (up.error) throw up.error;
   const { data: saved, error } = await supabase.from("collection_drafts")
     .update(side === "front" ? { front_path: path } : { back_path: path }).eq("id", d.id).select("*").single();
@@ -41,11 +45,11 @@ export async function saveDraftPhoto(userId: string, d: CollectDraft, side: Side
 
 /** Removes a draft and its photos ("Start over"). */
 export async function discardDraft(d: CollectDraft): Promise<void> {
-  const paths = [d.front_path, d.back_path].filter(Boolean) as string[];
-  if (paths.length) {
-    const { error } = await supabase.storage.from("card-images").remove(paths);
-    if (error) throw error;
-  }
+  const kept = [d.front_path, d.back_path].filter(Boolean) as string[];
+  // The untouched copies go too (a missing one is simply skipped by storage).
+  const paths = [...kept, ...(["front", "back"] as Side[]).map(s => originalPhotoPath(d.user_id, d.id, s))];
+  const gone = await supabase.storage.from("card-images").remove(paths);
+  if (gone.error) throw gone.error;
   const { error } = await supabase.from("collection_drafts").delete().eq("id", d.id);
   if (error) throw error;
 }

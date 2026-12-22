@@ -57,6 +57,8 @@ export function fitWithin(width: number, height: number, max = MAX_PHOTO_EDGE): 
 }
 
 export const draftPhotoPath = (userId: string, draftId: string, side: Side) => `${userId}/collect-${draftId}/${side}.jpg`;
+/** The untouched copy kept next to each saved photo, for checking. */
+export const originalPhotoPath = (userId: string, draftId: string, side: Side) => `${userId}/collect-${draftId}/${side}_original.jpg`;
 
 export type QueueItem = { productId: number; finish: string | null; name?: string | null };
 /** Cards handed over from Price Check, one at a time; ignores anything without a PriceCharting id. */

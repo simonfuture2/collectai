@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   LIVE, GAMES, GUIDE, PILL, FALLBACK_HINT, cardOutputSize, categoryFor, coverageOk, emaQuad, errorPill, guideBox, nextLanguage,
-  orderCorners, padQuad, quadMotion, shapeKind, trackPhase, loopPaused, type Quad,
+  orderCorners, padQuad, quadMotion, shapeKind, trackPhase, loopPaused, boxToQuad, finalTurn, paddedLayout, type Quad,
 } from "./liveDetect.ts";
 
 test("card shape accepted in portrait and landscape within ±15%, other shapes rejected", () => {
@@ -74,14 +74,48 @@ test("detection chooses hints only and fallback always asks for a shutter tap", 
 
 const rect = (x: number, y: number, w: number, h: number): Quad => [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }];
 
-test("the crop keeps 5% of the card's size around it on every side", () => {
-  assert.equal(LIVE.CROP_PAD, 0.05);
+test("the crop keeps 3% of the card's size around it on every side", () => {
+  assert.equal(LIVE.CROP_PAD, 0.03);
   const p = padQuad(rect(100, 100, 630, 880), LIVE.CROP_PAD, 4000, 3000);
-  assert.deepEqual(p.map(c => [Math.round(c.x), Math.round(c.y)]), [[69, 56], [762, 56], [762, 1024], [69, 1024]]);
+  assert.deepEqual(p.map(c => [Math.round(c.x), Math.round(c.y)]), [[81, 74], [749, 74], [749, 1006], [81, 1006]]);
+});
+
+test("a found card is flattened to 63:88 and a slab to the slab shape, with the 3% margin outside the card", () => {
+  // A slightly off-shape quad still comes out as an exact card.
+  const card = paddedLayout(rect(0, 0, 640, 870), "card", 0.03);
+  assert.deepEqual([card.cw, card.ch], [623, 870]);
+  assert.ok(Math.abs(card.cw / card.ch - 63 / 88) < 0.002);
+  assert.deepEqual([card.x, card.y, card.w, card.h], [18, 26, 659, 922]);
+  const slab = paddedLayout(rect(0, 0, 600, 1000), "slab", 0.03);
+  assert.deepEqual([slab.cw, slab.ch], [585, 1000]);
+  // A card lying sideways in the photo keeps its long side along the photo until it is turned.
+  const side = paddedLayout(rect(0, 0, 880, 630), "card", 0.03);
+  assert.deepEqual([side.cw, side.ch], [880, 630]);
+  // Never larger than 2000 px, margin included.
+  const big = paddedLayout(rect(0, 0, 2520, 3520), "card", 0.03);
+  assert.ok(big.h <= 2000 && big.h >= 1995);
+});
+
+test("the photo read's box [ymin, xmin, ymax, xmax] on a 0-1000 scale becomes a crop in the photo", () => {
+  assert.deepEqual(boxToQuad([100, 200, 900, 800], 3000, 4000), rect(600, 400, 1800, 3200));
+  assert.deepEqual(boxToQuad(["100", "200", "900", "800"], 1000, 1000), rect(200, 100, 600, 800));
+  for (const bad of [null, [], [0, 0, 1000], [100, 200, 90, 800], [100, 200, 900, 1200], [-5, 0, 500, 500], [0, 0, 20, 900], ["a", 0, 500, 500]]) {
+    assert.equal(boxToQuad(bad, 3000, 4000), null);
+  }
+});
+
+test("the saved photo has its long side vertical and its text the right way up", () => {
+  assert.equal(finalTurn(630, 880, 0), 0);      // already upright
+  assert.equal(finalTurn(630, 880, 180), 180);  // upside down
+  assert.equal(finalTurn(880, 630, 90), 90);    // phone held sideways
+  assert.equal(finalTurn(880, 630, 270), 270);
+  assert.equal(finalTurn(880, 630, 0), 90);     // no turn known: the long side still goes vertical
+  assert.equal(finalTurn(630, 880, 90), 180);   // a card printed sideways stays long-side-up
+  assert.equal(finalTurn(630, 880, 45), 0);     // anything but 0/90/180/270 is ignored
 });
 
 test("padding never leaves the photo", () => {
-  const p = padQuad(rect(0, 10, 630, 880), 0.05, 640, 895);
+  const p = padQuad(rect(0, 10, 630, 880), 0.03, 640, 895);
   assert.deepEqual(p.map(c => [Math.round(c.x), Math.round(c.y)]), [[0, 0], [640, 0], [640, 895], [0, 895]]);
 });
 

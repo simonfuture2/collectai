@@ -27,3 +27,8 @@ test("nobody sees nothing", () => assert.equal(visibleSections({ isAdmin: false,
 test("sales reps alone see no admin sections", () => {
   assert.equal(visibleSections({ isAdmin: false, isAgentAdmin: false }).some((s) => s.id === "reps"), false);
 });
+
+test("saved-photo re-cropping is admin-only", () => {
+  assert.ok(visibleSections({ isAdmin: true, isAgentAdmin: false }).some(s => s.id === "recrop"));
+  assert.ok(!visibleSections({ isAdmin: false, isAgentAdmin: true }).some(s => s.id === "recrop"));
+});

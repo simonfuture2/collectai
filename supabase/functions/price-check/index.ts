@@ -22,6 +22,8 @@ const Body = z.object({
   packRipId: z.string().uuid().optional(),
   lab: z.boolean().optional(),
   language: z.enum(["any", "english", "japanese", "korean", "chinese"]).optional(),
+  /** false = the app could not find the card's corners, so the photo read must say where the card is. */
+  cropped: z.boolean().optional(),
 });
 
 type Reading = PrintedCard & { slab?: Slab };
@@ -59,7 +61,7 @@ Deno.serve(async (req) => {
   if (raw?.action) return handleAction(raw, userId);
   const parsed = Body.safeParse(raw);
   if (!parsed.success) return json({ error: parsed.error.flatten().fieldErrors }, 400);
-  const { imagePath, category: catInput, packRipId, lab: labReq, language: langHint } = parsed.data;
+  const { imagePath, category: catInput, packRipId, lab: labReq, language: langHint, cropped } = parsed.data;
   if (!imagePath.startsWith(`${userId}/`) || imagePath.includes("..")) {
     return json({ error: "Image must be in your own folder" }, 403);
   }
@@ -98,7 +100,7 @@ Deno.serve(async (req) => {
     return json({ error: "Price Check is temporarily unavailable. Please try again shortly." }, 503);
   }
   // Anything but a readable card/slab front stops here: no lookup, no live API call, no price_checks row.
-  const verdict = classifyScan(ai);
+  const verdict = classifyScan(ai, { cropped });
   if (verdict.rejected || !verdict.card) {
     const reason = verdict.reason ?? "unreadable";
     console.log(`[price-check] rejected reason=${reason} type=${verdict.imageType}`);
@@ -150,6 +152,8 @@ Deno.serve(async (req) => {
     selected,
     candidates,
     identification,
+    box_2d: verdict.box,
+    rotation_needed: verdict.rotation,
     source,
     latencyMs,
     liveCalls,

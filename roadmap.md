@@ -66,3 +66,9 @@
 - [x] Weekly summary Mondays 8:00 ET (schedule id 44), test copy sent
 - [ ] SendGrid webhook live — waits on Simon adding the webhook + SENDGRID_WEBHOOK_PUBLIC_KEY
 - [ ] Gmail bounce matching — waits on n8n workflow calling agent_record_bounce
+
+## Upright scanner photos (2026-12-22)
+- [x] Shared crop/orientation, 3% margin, original copies, both scan screens
+- [x] Admin re-crop tool; Corphish four photos re-cropped
+- [x] Scanner browser checks (card, slab, fallback, Retake, approval save); Corphish card/collection verified
+- [ ] Real iPhone/Android camera check — waits on Simon

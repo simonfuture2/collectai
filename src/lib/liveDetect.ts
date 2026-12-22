@@ -1,5 +1,6 @@
 // Live card scanner: thresholds, pure geometry/hash helpers and the OpenCV pipeline.
 // Pure helpers are tested in liveDetect.test.mts; OpenCV functions take `cv` as an argument.
+import { validBox, type Turn } from "../../supabase/functions/_shared/scanRejection.ts";
 
 /* ------------------------------ thresholds ------------------------------ */
 export const LIVE = {
@@ -19,7 +20,7 @@ export const LIVE = {
   CANNY_LOW: 50,
   CANNY_HIGH: 150,
   APPROX_EPS: 0.02,
-  CROP_PAD: 0.05,           // extra margin kept around the card on every side
+  CROP_PAD: 0.03,           // extra margin kept around the card on every side
   MAX_LONG_EDGE: 2000,      // sent card keeps its real size up to this (px)
   JPEG_QUALITY: 0.85,
   ERROR_PAUSE_MS: 2_000,
@@ -74,10 +75,37 @@ export function padQuad(q: Quad, pad: number, w: number, h: number): Quad {
 }
 
 /** Output size for a flattened card: its real size in the photo, shrunk only when the long edge passes `maxLong`. */
-export function cardOutputSize(q: Quad, maxLong: number = LIVE.MAX_LONG_EDGE): { w: number; h: number } {
+export function cardOutputSize(q: Quad, maxLong: number = LIVE.MAX_LONG_EDGE, kind?: "card" | "slab"): { w: number; h: number } {
   const { w, h } = quadSize(q);
   const k = Math.min(1, maxLong / Math.max(w, h, 1));
-  return { w: Math.max(1, Math.round(w * k)), h: Math.max(1, Math.round(h * k)) };
+  if (!kind) return { w: Math.max(1, Math.round(w * k)), h: Math.max(1, Math.round(h * k)) };
+  // A known shape is flattened to its exact proportions: 63:88 for a card, the slab shape for a slab.
+  const long = Math.max(1, Math.round(Math.max(w, h) * k));
+  const short = Math.max(1, Math.round(long * (kind === "slab" ? LIVE.SLAB_ASPECT : LIVE.CARD_ASPECT)));
+  return h >= w ? { w: short, h: long } : { w: long, h: short };
+}
+
+/** Flattened picture with `pad` of the card's own size kept around it: full size, and where the card sits inside it. */
+export function paddedLayout(q: Quad, kind: "card" | "slab" | undefined, pad: number, maxLong: number = LIVE.MAX_LONG_EDGE) {
+  const inner = cardOutputSize(q, maxLong / (1 + 2 * pad), kind);
+  const mx = Math.floor(inner.w * pad), my = Math.floor(inner.h * pad);
+  return { w: inner.w + 2 * mx, h: inner.h + 2 * my, x: mx, y: my, cw: inner.w, ch: inner.h };
+}
+
+/** The photo read's box ([ymin, xmin, ymax, xmax], 0-1000) as a quad in a w×h picture; null when it is not usable. */
+export function boxToQuad(box: unknown, w: number, h: number): Quad | null {
+  const b = validBox(box);
+  if (!b || w <= 0 || h <= 0) return null;
+  const [y0, x0, y1, x1] = [b[0] * h / 1000, b[1] * w / 1000, b[2] * h / 1000, b[3] * w / 1000];
+  return [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
+}
+
+/** Clockwise turn for a w×h picture: first the turn that puts the text upright, then the long side is made vertical. */
+export function finalTurn(w: number, h: number, rotation: number): Turn {
+  const r: Turn = rotation === 90 || rotation === 180 || rotation === 270 ? rotation : 0;
+  const side = r === 90 || r === 270;
+  const wide = (side ? h : w) > (side ? w : h);
+  return ((r + (wide ? 90 : 0)) % 360) as Turn;
 }
 
 /** On-screen guide box (63:88): 60% of screen height in portrait, 70% in landscape, clear of the side controls. */
@@ -260,11 +288,11 @@ export function detectCard(cv: CV, frame: HTMLCanvasElement): Detection | null {
 }
 
 /** Flattens the quad (in `source` pixel coords) into an upright card canvas at the card's real size. */
-export function warpCard(cv: CV, source: HTMLCanvasElement, quad: Quad): HTMLCanvasElement {
-  const { w: ow, h: oh } = cardOutputSize(quad);
+export function warpCard(cv: CV, source: HTMLCanvasElement, quad: Quad, kind?: "card" | "slab", pad = 0): HTMLCanvasElement {
+  const { w: ow, h: oh, x, y, cw, ch } = paddedLayout(quad, kind, pad);
   const src = cv.imread(source), dst = new cv.Mat();
   const from = cv.matFromArray(4, 1, cv.CV_32FC2, quad.flatMap(p => [p.x, p.y]));
-  const to = cv.matFromArray(4, 1, cv.CV_32FC2, [0, 0, ow, 0, ow, oh, 0, oh]);
+  const to = cv.matFromArray(4, 1, cv.CV_32FC2, [x, y, x + cw, y, x + cw, y + ch, x, y + ch]);
   const M = cv.getPerspectiveTransform(from, to);
   const out = document.createElement("canvas");
   try {

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { verifyPair, expectedChoice, readyToAdd, collectSchema, CASE_WARNING, SLEEVE_WARNING } from "./collectVerify.ts";
+import { verifyPair, COLLECT_FRONT_PROMPT, COLLECT_BACK_PROMPT, expectedChoice, readyToAdd, collectSchema, CASE_WARNING, SLEEVE_WARNING } from "./collectVerify.ts";
 
 const q = { blurry: false, glare_on_text: false, card_cut_off: false, too_dark: false };
 const front = { image_type: "card_front", quality: q, readable: true, corners_visible: true, heavy_glare: false, holder: "none", standard_card_shape: true, back_game: "",
@@ -55,4 +55,14 @@ test("only a passed, confirmed, priced card can be added", () => {
 });
 test("both schema dialects require the same fields", () => {
   assert.deepEqual(collectSchema("google").required, collectSchema("json_schema").required);
+});
+
+test("both collection sides ask for crop and upright direction in the same photo gate read", () => {
+  for (const p of [COLLECT_FRONT_PROMPT, COLLECT_BACK_PROMPT]) {
+    assert.match(p, /box_2d/); assert.match(p, /rotation_needed/); assert.match(p, /grading label is at the top/);
+  }
+  for (const d of ["google", "json_schema"] as const) {
+    const s = collectSchema(d) as { required: string[] };
+    assert.ok(s.required.includes("box_2d") && s.required.includes("rotation_needed"));
+  }
 });

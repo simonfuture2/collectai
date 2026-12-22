@@ -12,12 +12,13 @@ import { useAdmin } from "@/hooks/use-admin";
 import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
 import { Button } from "@/components/ui/button";
 import {
-  LIVE, GAMES, LANGUAGES, PILL, FALLBACK_HINT, categoryFor, cropCard, detectCard, emaQuad, errorPill, guideBox,
-  loadOpenCV, trackPhase, loopPaused, nextLanguage, padQuad, quadMotion, warpCard,
+  LIVE, GAMES, LANGUAGES, PILL, FALLBACK_HINT, categoryFor, detectCard, emaQuad, errorPill, guideBox,
+  loadOpenCV, trackPhase, loopPaused, nextLanguage, quadMotion,
   type LangId, type Quad, type ScanState,
 } from "@/lib/liveDetect";
 import { addToSession, clearSession, patchSession, readSession, removeFromSession, TRAY_LIMIT } from "@/lib/priceSession";
-import { rejectionText } from "@/lib/scanRejection";
+import { EDGES_TEXT, rejectionText } from "@/lib/scanRejection";
+import { cropToBox, findCorners, loadPhoto, originalPath, shrink, toJpeg, upright } from "@/lib/cardCrop";
 import { CAMERA_CONSTRAINTS, enableContinuousFocus, takeStill } from "@/lib/cameraStill";
 import { parallelOf, ungradedPrice } from "@/lib/priceLadder";
 import { readShopMode } from "@/lib/partnerShops";
@@ -261,8 +262,12 @@ export default function LiveScan() {
   const release = () => { busyRef.current = false; setBusy(false); };
 
   /* ------------------------------ capture → price-check ------------------------------ */
-  /** Sends one flattened card. The caller has already claimed busyRef. */
-  const sendCard = useCallback(async (card: HTMLCanvasElement, startedAt: number) => {
+  /**
+   * Sends one photo. `src.cropped` says whether the card's corners were found here; when they were not,
+   * the photo check's box is used instead. Either way the saved photo ends up just the card, upright,
+   * with the untouched photo kept beside it. The caller has already claimed busyRef.
+   */
+  const sendCard = useCallback(async (card: HTMLCanvasElement, startedAt: number, src: { still: HTMLCanvasElement; cropped: boolean; file?: Blob }) => {
     if (!userId) { release(); return; }
     if (tilesRef.current.length >= TRAY_LIMIT) { release(); flashPill(TRAY_FULL_TEXT, 1800, false); return; }
     sc.setPhase("capturing");
@@ -270,22 +275,26 @@ export default function LiveScan() {
     const fallbackId = `tmp-${Date.now()}`;
     const blob: Blob | null = await new Promise(r => card.toBlob(r, "image/jpeg", LIVE.JPEG_QUALITY));
     if (!blob) { release(); sc.setPhase("searching"); flashPill("Couldn't take the photo. Try again."); return; }
-    const preview = URL.createObjectURL(blob);
+    let preview = URL.createObjectURL(blob);
     setPill({ state: "capturing", text: PILL.capturing });
     const path = `${userId}/live-${Date.now()}.jpg`;
     try {
       sc.setPhase("checking");
-      const up = await supabase.storage.from("card-images").upload(path, blob, { contentType: "image/jpeg" });
-      if (up.error) throw Object.assign(new Error(up.error.message), { status: null });
+      const original = src.file ?? await toJpeg(src.still, 0.95);
+      const [up, kept] = await Promise.all([
+        supabase.storage.from("card-images").upload(path, blob, { contentType: "image/jpeg" }),
+        supabase.storage.from("card-images").upload(originalPath(path), original, { contentType: original.type || "image/jpeg" }),
+      ]);
+      if (up.error || kept.error) throw Object.assign(new Error((up.error ?? kept.error)!.message), { status: null });
       const s = settingsRef.current;
-      const body: Record<string, unknown> = { imagePath: path, language: s.lang };
+      const body: Record<string, unknown> = { imagePath: path, language: s.lang, cropped: src.cropped };
       const cat = categoryFor(s.game);
       if (cat) body.category = cat;
       const { data, error } = await supabase.functions.invoke("price-check", { body });
-      if (!error && (data?.rejected || data?.noMatch)) {
+      if (!error && data?.rejected) {
         // Not a readable card front: nothing reaches the tray; hold the message until "Try again".
         URL.revokeObjectURL(preview);
-        setRejection(data.noMatch ? data.message : rejectionText(data.reason));
+        setRejection(rejectionText(data.reason));
         setPill({ state: "searching", text: PILL.searching });
         sc.setPhase("rejected");
         return;
@@ -293,6 +302,22 @@ export default function LiveScan() {
       if (error || data?.error) {
         const { status } = error ? await statusOf(error) : { status: 500 };
         throw Object.assign(new Error(data?.error || "failed"), { status });
+      }
+      // Final picture: the box crop when the corners weren't found here, then the turn that puts the text upright.
+      const boxed = src.cropped ? card : cropToBox(src.still, data.box_2d);
+      const finalCard = boxed ? upright(boxed, Number(data.rotation_needed) || 0) : card;
+      if (finalCard !== card) {
+        const finalBlob = await toJpeg(finalCard);
+        const again = await supabase.storage.from("card-images").upload(path, finalBlob, { contentType: "image/jpeg", upsert: true });
+        if (again.error) throw new Error("Couldn't save the upright photo. Try again.");
+        URL.revokeObjectURL(preview); preview = URL.createObjectURL(finalBlob);
+      }
+      if (data?.noMatch) {
+        URL.revokeObjectURL(preview);
+        setRejection(data.message);
+        setPill({ state: "searching", text: PILL.searching });
+        sc.setPhase("rejected");
+        return;
       }
       const candidates: PriceCandidate[] = data.candidates ?? [];
       const sel: PriceCandidate | null = data.needsConfirmation ? null : data.selected ?? candidates[0] ?? null;
@@ -386,27 +411,30 @@ export default function LiveScan() {
     return [toF(g.x, g.y), toF(g.x + g.w, g.y), toF(g.x + g.w, g.y + g.h), toF(g.x, g.y + g.h)];
   }, []);
 
-  /** Shutter only: one full-size still, cropped to the card (or the guide box) with 5% padding. */
-  const captureNow = useCallback(async (q: Quad | null) => {
+  /** Finds the card on the full-size photo (flattened, 3% margin, long side up) and sends it; without corners the whole photo goes and the photo check says where the card is. */
+  const scanStill = useCallback(async (still: HTMLCanvasElement, startedAt: number, file?: Blob) => {
+    const found = await findCorners(still);
+    await sendCard(found ? upright(found, 0) : shrink(still), startedAt, { still, cropped: !!found, file });
+  }, [sendCard]);
+
+  /** Shutter only: one full-size still per tap. */
+  const captureNow = useCallback(async () => {
     const v = videoRef.current;
-    if (!v?.videoWidth || !q || busyRef.current) return;
+    if (!v?.videoWidth || busyRef.current) return;
     busyRef.current = true; setBusy(true);
     sc.setPhase("capturing");
     setPill({ state: "capturing", text: PILL.capturing });
     const startedAt = performance.now();
     try {
-      const still = await takeStill(streamRef.current?.getVideoTracks()[0], v, true);
+      const still = await takeStill(streamRef.current?.getVideoTracks()[0], v);
       if (!still) throw new Error("no picture");
-      const k = still.width / LIVE.FRAME_WIDTH;
-      const fq = padQuad(q.map(p => ({ x: p.x * k, y: p.y * k })) as Quad, LIVE.CROP_PAD, still.width, still.height);
-      const card = cvRef.current && cvStateRef.current === "ready" && !slowRef.current ? warpCard(cvRef.current, still, fq) : cropCard(still, fq);
-      await sendCard(card, startedAt);
+      await scanStill(still, startedAt);
     } catch (e) {
       console.warn("[live] capture failed", e);
       release(); sc.setPhase("searching");
       flashPill("Couldn't take the photo. Try again.");
     }
-  }, [sendCard]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [scanStill]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ------------------------------ frame loop ------------------------------ */
   // One hint-only loop. It never captures; only the shutter calls captureNow.
@@ -609,27 +637,16 @@ export default function LiveScan() {
     if (!f || busyRef.current) return;
     busyRef.current = true; setBusy(true);
     const startedAt = performance.now();
-    const img = new Image();
-    img.src = URL.createObjectURL(f);
-    await img.decode().catch(() => {});
-    const full = document.createElement("canvas");
-    const scale = Math.min(1, 4000 / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
-    full.width = Math.round(img.naturalWidth * scale); full.height = Math.round(img.naturalHeight * scale);
-    full.getContext("2d")!.drawImage(img, 0, 0, full.width, full.height);
-    URL.revokeObjectURL(img.src);
-    let card: HTMLCanvasElement = full;
+    sc.setPhase("capturing");
+    setPill({ state: "capturing", text: PILL.capturing });
     try {
-      const cv = cvRef.current ?? (await loadOpenCV().catch(() => null));
-      if (cv) {
-        const small = document.createElement("canvas");
-        small.width = LIVE.FRAME_WIDTH; small.height = Math.round(full.height * LIVE.FRAME_WIDTH / full.width);
-        small.getContext("2d")!.drawImage(full, 0, 0, small.width, small.height);
-        const det = detectCard(cv, small);
-        if (det) { const k = full.width / LIVE.FRAME_WIDTH; card = warpCard(cv, full, padQuad(det.quad.map(p => ({ x: p.x * k, y: p.y * k })) as Quad, LIVE.CROP_PAD, full.width, full.height)); }
-      }
-    } catch { /* send the whole photo */ }
-    if (card === full) card = cropCard(full, [{ x: 0, y: 0 }, { x: full.width, y: 0 }, { x: full.width, y: full.height }, { x: 0, y: full.height }]);
-    void sendCard(card, startedAt);
+      // The phone's own rotation is applied first, then the same crop and upright steps as a camera photo.
+      await scanStill(await loadPhoto(f), startedAt, f);
+    } catch (e) {
+      console.warn("[live] library photo failed", e);
+      release(); sc.setPhase("searching");
+      flashPill("Couldn't open that photo. Try another one.");
+    }
   };
 
   /* ------------------------------ sheet actions ------------------------------ */
@@ -733,7 +750,7 @@ export default function LiveScan() {
     const phase = sc.phaseRef.current;
     if (busyRef.current || phase === "rejected" || phase === "idle") return;
     noticeUntilRef.current = 0;
-    void captureNow(quadRef.current ?? guideQuad());
+    void captureNow();
   };
 
   const tryAgain = () => {
@@ -874,10 +891,10 @@ export default function LiveScan() {
           <Loader2 className="h-4 w-4 animate-spin" />Reading your card...
         </div>
       )}
-      {live && rejection && (
+      {rejection && (
         <div role="alertdialog" aria-label="Scan not accepted" className="absolute z-30 flex w-[min(28rem,80vw)] -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-5 rounded-3xl cam-glass px-6 py-7 text-center" style={centre}>
           <p className="font-display text-2xl font-bold leading-snug sm:text-3xl">{rejection}</p>
-          <Button className="h-14 gradient-primary px-10 text-lg text-primary-foreground" onClick={tryAgain}>Try again</Button>
+          <Button className="h-14 gradient-primary px-10 text-lg text-primary-foreground" onClick={tryAgain}>{rejection === EDGES_TEXT ? "Retake" : "Try again"}</Button>
         </div>
       )}
 

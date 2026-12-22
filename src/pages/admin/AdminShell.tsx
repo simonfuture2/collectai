@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   LayoutDashboard, Inbox, Users, ListOrdered, Megaphone, FileText, Radio, UserRound, Receipt, FlaskConical,
-  ClipboardList, ShieldCheck, Filter, BarChart3, Handshake, Film, Bell, Target, Microscope, Database, Swords, ArrowLeft, Loader2, ShieldAlert, SearchCheck, CalendarDays, BadgeCheck,
+  ClipboardList, ShieldCheck, Filter, BarChart3, Handshake, Film, Bell, Target, Microscope, Database, Swords, Crop, ArrowLeft, Loader2, ShieldAlert, SearchCheck, CalendarDays, BadgeCheck,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAdmin } from "@/hooks/use-admin";
@@ -19,6 +19,7 @@ const AdminPage = lazy(() => import("@/pages/Admin"));
 const AgentHQ = lazy(() => import("@/pages/admin/AgentHQ"));
 const PriceCheckLab = lazy(() => import("@/pages/admin/PriceCheckLab"));
 const IdBakeoff = lazy(() => import("@/pages/admin/IdBakeoff"));
+const RecropSection = lazy(() => import("@/components/admin/shell/RecropSection"));
 const OverviewSection = lazy(() => import("@/components/admin/shell/OverviewSection"));
 const PartnersSection = lazy(() => import("@/components/admin/shell/PartnersSection"));
 const BroadcastsSection = lazy(() => import("@/components/admin/shell/BroadcastsSection"));
@@ -37,7 +38,7 @@ const ICONS: Record<string, typeof Inbox> = {
   overview: LayoutDashboard, inbox: Inbox, leads: Users, sequences: ListOrdered, broadcasts: Megaphone, templates: FileText,
   channels: Radio, "find-leads": SearchCheck, events: CalendarDays, users: UserRound, transactions: Receipt, beta: FlaskConical, "beta-audit": ClipboardList, admins: ShieldCheck,
   funnel: Filter, results: BarChart3, partners: Handshake, videos: Film, push: Bell, accuracy: Target, lab: Microscope,
-  "pc-data": Database, bakeoff: Swords, reps: BadgeCheck,
+  "pc-data": Database, bakeoff: Swords, reps: BadgeCheck, recrop: Crop,
 };
 const AGENT_IDS = new Set(["inbox", "leads", "channels", "results", "funnel", "videos"]);
 const ADMIN_PAGE_IDS: Record<string, string> = {
@@ -129,6 +130,7 @@ export default function AdminShell() {
   else if (active === "results") body = <div><ResultsReport /><RepResultsSection /><AgentHQ key="results" section="results" /></div>;
   else if (active === "lab") body = <PriceCheckLab />;
   else if (active === "bakeoff") body = <IdBakeoff />;
+  else if (active === "recrop") body = <RecropSection />;
   else if (AGENT_IDS.has(active)) body = <AgentHQ key={active} section={active as "inbox"} />;
   else body = <AdminPage section={ADMIN_PAGE_IDS[active] ?? active} />;
 

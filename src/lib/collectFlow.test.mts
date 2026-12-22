@@ -50,3 +50,10 @@ test("display helpers", () => {
   assert.equal(numberOfTotal("61", ""), "61");
   assert.equal(cleanCardName("Minun [Reverse Holo] #61"), "Minun");
 });
+
+test("each side keeps an untouched copy next to the saved photo", async () => {
+  const { draftPhotoPath, originalPhotoPath } = await import("./collectFlow.ts");
+  assert.equal(draftPhotoPath("u1", "d1", "front"), "u1/collect-d1/front.jpg");
+  assert.equal(originalPhotoPath("u1", "d1", "front"), "u1/collect-d1/front_original.jpg");
+  assert.equal(originalPhotoPath("u1", "d1", "back"), "u1/collect-d1/back_original.jpg");
+});

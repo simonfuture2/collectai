@@ -81,6 +81,9 @@ verify_jwt = false
 [functions.price-check]
 verify_jwt = true
 
+[functions.recrop-photo]
+verify_jwt = true
+
 [functions.price-check-save]
 verify_jwt = true
 

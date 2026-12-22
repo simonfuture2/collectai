@@ -1,6 +1,6 @@
 // Add to Collection photo checks: one front and one back photo of the same card.
 // Pure rules (no Deno/browser APIs) so the edge function, the app and the tests share them.
-import { classifyScan, SCAN_PROMPT, type ScanCard } from "./scanRejection.ts";
+import { classifyScan, CROP_PROMPT, CROP_PROPS, SCAN_PROMPT, type ScanCard } from "./scanRejection.ts";
 import { normalizeGame } from "./cardMatching.ts";
 
 export type Side = "front" | "back";
@@ -22,7 +22,7 @@ export const COLLECT_BACK_PROMPT = `This photo should show the BACK of ONE tradi
 - image_type: card_back = the back of ONE card (the logo/pattern side, or the stats side of a sports card). slab_back = the back of ONE graded slab. card_front = the printed front with the card's name and artwork. multiple_cards = more than one card. not_a_card = anything else.
 - quality: blurry = details are smeared. card_cut_off = part of the card is outside the photo. too_dark = too little light. glare_on_text = a reflection covers printed text.
 - Always set readable to false and card to null: never name a card from its back.
-- back_game: the game this card back belongs to, from its design: pokemon, magic, yugioh, one piece, lorcana, dragon ball, baseball, basketball, football, hockey, soccer. Use "" when you cannot tell.` + EXTRA;
+- back_game: the game this card back belongs to, from its design: pokemon, magic, yugioh, one piece, lorcana, dragon ball, baseball, basketball, football, hockey, soccer. Use "" when you cannot tell.` + EXTRA + CROP_PROMPT;
 
 const str = { type: "string" };
 const bool = { type: "boolean" };
@@ -40,7 +40,8 @@ export function collectSchema(dialect: "google" | "json_schema") {
     readable: bool,
     card: obj({ ...CARD_PROPS, slab: obj({ company: str, grade: str, label: str }, ["company", "grade", "label"], true) }, [...Object.keys(CARD_PROPS), "slab"], true),
     corners_visible: bool, heavy_glare: bool, holder: { type: "string", enum: [...HOLDERS] }, standard_card_shape: bool, back_game: str,
-  }, ["image_type", "quality", "readable", "card", "corners_visible", "heavy_glare", "holder", "standard_card_shape", "back_game"]);
+    ...CROP_PROPS,
+  }, ["image_type", "quality", "readable", "card", "corners_visible", "heavy_glare", "holder", "standard_card_shape", "back_game", "box_2d", "rotation_needed"]);
 }
 
 export const SLEEVE_WARNING = "Your card is in a sleeve. That's OK, but the grade estimate is better without it.";

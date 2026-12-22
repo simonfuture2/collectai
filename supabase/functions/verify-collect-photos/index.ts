@@ -5,7 +5,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { z } from "npm:zod@3";
 import { geminiVisionJson, lastGeminiFailure } from "../_shared/gemini.ts";
-import { SCAN_MODEL } from "../_shared/scanRejection.ts";
+import { readCrop, SCAN_MODEL } from "../_shared/scanRejection.ts";
 import { lookupPrintedCard } from "../_shared/cardLookup.ts";
 import { finishOf, MATCH_NONE_TEXT } from "../_shared/cardMatching.ts";
 import {
@@ -15,7 +15,8 @@ import {
 
 const Body = z.object({
   draftId: z.string().uuid(),
-  action: z.enum(["verify", "confirm"]).default("verify"),
+  action: z.enum(["verify", "confirm", "prepare"]).default("verify"),
+  side: z.enum(["front", "back"]).optional(),
   productId: z.number().int().positive().optional(),
 });
 const json = (b: unknown, status = 200) =>
@@ -34,7 +35,7 @@ Deno.serve(async (req) => {
 
     const parsed = Body.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return json({ error: parsed.error.flatten().fieldErrors }, 400);
-    const { draftId, action, productId } = parsed.data;
+    const { draftId, action, productId, side } = parsed.data;
 
     const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
     const { data: draft } = await admin.from("collection_drafts").select("*").eq("id", draftId).eq("user_id", userId).maybeSingle();
@@ -53,6 +54,25 @@ Deno.serve(async (req) => {
     }
 
     const folder = `${userId}/collect-${draftId}/`;
+    const schema = { google: collectSchema("google"), jsonSchema: collectSchema("json_schema") };
+
+    if (action === "prepare") {
+      // Before the user approves a photo: where the card is and which way up it goes. Writes nothing.
+      if (!side) return json({ error: { side: ["Required"] } }, 400);
+      const original = await admin.storage.from("card-images").createSignedUrl(`${folder}${side}_original.jpg`, 600);
+      if (!original.data?.signedUrl) return json({ error: "Photo not found. Take it again." }, 404);
+      const read = await geminiVisionJson(original.data.signedUrl, side === "front" ? COLLECT_FRONT_PROMPT : COLLECT_BACK_PROMPT,
+        SCAN_MODEL, side === "front" ? 2048 : 1024, { temperature: 0, schema });
+      if (read === null) {
+        console.error(`[verify-collect-photos] prepare failed side=${side} why=${lastGeminiFailure}`);
+        if (lastGeminiFailure === "rate_limited") return json({ error: "We're busy right now. Try again in a moment." }, 429);
+        if (lastGeminiFailure === "credits_exhausted") return json({ error: "Photo checks are paused right now. Please try again later." }, 402);
+        return json({ error: "We couldn't get your photo ready. Please try again." }, 503);
+      }
+      const crop = readCrop(read);
+      return json({ box_2d: crop.box, rotation_needed: crop.rotation });
+    }
+
     if (draft.front_path !== `${folder}front.jpg` || draft.back_path !== `${folder}back.jpg`) {
       return json({ error: "Save the front and back photos first" }, 400);
     }
@@ -63,7 +83,6 @@ Deno.serve(async (req) => {
     if (!front.data?.signedUrl || !back.data?.signedUrl) return json({ error: "Photos not found. Take them again." }, 404);
 
     await admin.from("collection_drafts").update({ status: "verifying" }).eq("id", draftId);
-    const schema = { google: collectSchema("google"), jsonSchema: collectSchema("json_schema") };
     const [frontRead, backRead] = await Promise.all([
       geminiVisionJson(front.data.signedUrl, COLLECT_FRONT_PROMPT, SCAN_MODEL, 2048, { temperature: 0, schema }),
       geminiVisionJson(back.data.signedUrl, COLLECT_BACK_PROMPT, SCAN_MODEL, 1024, { temperature: 0, schema }),

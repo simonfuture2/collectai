@@ -33,6 +33,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
   { id: "lab", label: "Price Check Lab", group: "Data", access: "admin" },
   { id: "pc-data", label: "PriceCharting data", group: "Data", access: "admin" },
   { id: "bakeoff", label: "ID bake-off", group: "Data", access: "admin" },
+  { id: "recrop", label: "Re-crop saved photos", group: "Data", access: "admin" },
 ];
 
 export const ADMIN_GROUPS = ["Overview", "Outreach", "Users", "Growth", "Data"] as const;

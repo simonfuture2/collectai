@@ -69,3 +69,29 @@ test("partial printed fields can reach matching without guesses", () => {
   assert.equal(classifyScan({ ...base, card: { name: "", collector_number: "" } }).rejected, true);
   assert.deepEqual(Object.keys((scanSchema("google") as any).properties.card.properties), ["game", "name", "collector_number", "set_total", "set_code", "set", "variant", "language", "slab"]);
 });
+
+test("the same read says where the card is and which way up it goes", async () => {
+  const { readCrop, validBox, EDGES_TEXT } = await import("../_shared/scanRejection.ts");
+  assert.match(SCAN_PROMPT, /box_2d/); assert.match(SCAN_PROMPT, /rotation_needed/);
+  for (const d of ["google", "json_schema"] as const) {
+    const s = scanSchema(d) as { required: string[] };
+    assert.ok(s.required.includes("box_2d") && s.required.includes("rotation_needed"));
+  }
+  assert.deepEqual(readCrop({ box_2d: [120, 80, 900, 700], rotation_needed: "180" }), { box: [120, 80, 900, 700], rotation: 180 });
+  assert.deepEqual(readCrop({ box_2d: [], rotation_needed: "45" }), { box: null, rotation: 0 });
+  assert.equal(validBox([0, 0, 1000, 1001]), null);
+  assert.equal(EDGES_TEXT, "I couldn't find the card's edges. Try a plain, darker background.");
+  assert.equal(rejectionText("no_edges"), EDGES_TEXT);
+
+  const front = { image_type: "card_front", quality: ok, readable: true, card };
+  // The app found the corners itself: no box needed.
+  assert.equal(classifyScan({ ...front, box_2d: [], rotation_needed: "0" }, { cropped: true }).rejected, false);
+  // The app could not, and the read has no usable box: retake, nothing is looked up.
+  const none = classifyScan({ ...front, box_2d: [], rotation_needed: "0" }, { cropped: false });
+  assert.equal(none.rejected, true); assert.equal(none.reason, "no_edges"); assert.equal(none.card, null);
+  // The app could not, but the read has a box: carry on with it.
+  const boxed = classifyScan({ ...front, box_2d: [100, 100, 900, 700], rotation_needed: "90" }, { cropped: false });
+  assert.equal(boxed.rejected, false); assert.deepEqual(boxed.box, [100, 100, 900, 700]); assert.equal(boxed.rotation, 90);
+  // Other reasons still come first.
+  assert.equal(classifyScan({ image_type: "card_back", quality: ok, readable: false, card: null, box_2d: [] }, { cropped: false }).reason, "card_back");
+});
