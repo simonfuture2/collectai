@@ -2207,6 +2207,46 @@ export type Database = {
           },
         ]
       }
+      pc_import_runs: {
+        Row: {
+          cards_refreshed: Json | null
+          category: string
+          error: string | null
+          file_rows: number
+          finished_at: string | null
+          id: string
+          saved_rows: number
+          skipped_rows: number
+          started_at: string
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          cards_refreshed?: Json | null
+          category: string
+          error?: string | null
+          file_rows?: number
+          finished_at?: string | null
+          id?: string
+          saved_rows?: number
+          skipped_rows?: number
+          started_at?: string
+          status?: string
+        }
+        Update: {
+          cards_refreshed?: Json | null
+          category?: string
+          error?: string | null
+          file_rows?: number
+          finished_at?: string | null
+          id?: string
+          saved_rows?: number
+          skipped_rows?: number
+          started_at?: string
+          status?: string
+        }
+        Relationships: []
+      }
       pc_import_staging: {
         Row: {
           asin: string | null
@@ -3550,6 +3590,18 @@ export type Database = {
       partner_unique_code: { Args: { _name: string }; Returns: string }
       partner_unique_slug: { Args: { _name: string }; Returns: string }
       pc_acquire_slot: { Args: Record<PropertyKey, never>; Returns: number }
+      pc_cents: { Args: { v: string }; Returns: number }
+      pc_csv_fields: { Args: { line: string }; Returns: string[] }
+      pc_date: { Args: { v: string }; Returns: string }
+      pc_import_chunk: {
+        Args: {
+          p_body: string
+          p_category: string
+          p_header: string
+          p_run: string
+        }
+        Returns: Json
+      }
       pc_refresh_cards_from_catalog: {
         Args: Record<PropertyKey, never>
         Returns: Json
