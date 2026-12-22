@@ -81,3 +81,11 @@
 - [x] Admin re-crop tool; Corphish four photos re-cropped
 - [x] Scanner browser checks (card, slab, fallback, Retake, approval save); Corphish card/collection verified
 - [ ] Real iPhone/Android camera check — waits on Simon
+
+## Slab-only values (2026-12-22)
+- [x] One graded value per slab (own company + grade), "No recent sales" + sold link, badge/cert header, tray/review/collection
+- [x] cards.is_graded and related fields; GRADED badge only for real slabs (Corphish fixed)
+- [x] Pokémon price list reloaded by hand; saved cards re-valued
+- [ ] Nightly price import — the price file is too big for the import function; needs a rebuild that parses in the database
+- [ ] Grades 1-6, CGC Pristine, BGS Black Label, TAG 10, ACE 10 prices — PriceCharting does not send them for this account; waits on Simon asking PriceCharting
+- [ ] Remove the empty pc_import_staging table once the nightly import is rebuilt (or reuse it there)
