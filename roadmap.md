@@ -1,5 +1,14 @@
 # Roadmap
 
+## Graded slabs (brief of 2026-12-22) — not started, paused to save credits
+- [ ] Read the full slab label (company, grade, words, special, cert, label lines/year/set/name/number/variant) in price-check and verify-collect-photos
+- [ ] Label decides the card for slabs; label HOLO / EX-HOLO / REV.HOLO / 1ST EDITION set finish and edition (Dragonite EX #90 "EX-HOLO" must not show "Normal": the stored list has it unmarked as "Dragonite EX #90", Pokemon Dragon)
+- [ ] Unclear cert digit: leave blank, ask on a number pad pre-filled with the digits read
+- [ ] PSA cert check from the backend only when PSA_API_TOKEN is set (not set yet); PSA record wins, mismatch logged; other companies get a "Verify on {company}" link
+- [ ] Same company + cert already owned: "This slab is already in your collection"
+- [ ] Add to Collection slab wording, slab back accepted, no "take it out of the case" warning, no AI grade estimate (reanalyze-card does not pass the known grade to enrich-card yet)
+- Raw-card matching must stay unchanged
+
 ## Scan screens final polish
 - [x] Full-size still, 5% padded crop, continuous focus where offered
 - [x] Landscape layout without overlap, 48/56 px buttons, messages in the frame or card sheet
