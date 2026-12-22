@@ -7,7 +7,8 @@ import {
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { ungradedPrice } from "@/lib/priceLadder";
-import { selectedOf, type LiveTile } from "./types";
+import { slabTitle } from "@/lib/slabLabel";
+import { selectedOf, slabPrice, type LiveTile } from "./types";
 import { tileValue } from "./ResultsStrip";
 
 const money = (n: number) => `$${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -53,9 +54,12 @@ export default function ReviewSheet({ open, onOpenChange, tiles, onAdd, onClear 
                   <div className="h-12 w-9 shrink-0 overflow-hidden rounded bg-background">{t.preview && <img src={t.preview} alt="" className="h-full w-full object-cover" />}</div>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-semibold">{t.kind === "sealed" ? t.sealed?.name : c?.name ?? "No match"}</p>
-                    <p className="text-xs text-muted-foreground">{t.savedCardId ? "Saved" : t.kind === "sealed" ? "Sealed · view only" : c?.set}</p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {t.slab && <span data-testid="grade-badge" className="mr-1.5 rounded bg-primary px-1.5 py-0.5 font-semibold text-primary-foreground">{slabTitle(t.slab)}</span>}
+                      {t.savedCardId ? "Saved" : t.kind === "sealed" ? "Sealed · view only" : c?.set}
+                    </p>
                   </div>
-                  <span className="font-numeric text-sm font-semibold">{t.kind === "sealed" ? (t.sealed?.price != null ? money(t.sealed.price) : "—") : ungradedPrice(c?.ladder) != null ? money(ungradedPrice(c?.ladder)!) : "—"}</span>
+                  <span className="font-numeric text-sm font-semibold">{t.kind === "sealed" ? (t.sealed?.price != null ? money(t.sealed.price) : "—") : t.slab ? (slabPrice(t, c) != null ? money(slabPrice(t, c)!) : "—") : ungradedPrice(c?.ladder) != null ? money(ungradedPrice(c?.ladder)!) : "—"}</span>
                 </li>
               );
             })}

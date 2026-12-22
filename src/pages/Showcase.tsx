@@ -62,7 +62,7 @@ export default function Showcase() {
           .maybeSingle(),
         supabase
           .from("cards")
-          .select("id, card_name, card_set, card_year, condition_grade, estimated_value_low, estimated_value_high, image_url, is_public")
+          .select("id, card_name, card_set, card_year, condition_grade, estimated_value_low, estimated_value_high, image_url, is_public, is_graded")
           .eq("user_id", user.id)
           .eq("scan_purpose", "collection")
           .order("created_at", { ascending: false }),
@@ -326,8 +326,7 @@ export default function Showcase() {
             {visible.map((card) => {
               const avg =
                 ((card.estimated_value_low || 0) + (card.estimated_value_high || 0)) / 2;
-              const isGraded =
-                !!card.condition_grade && /psa|bgs|cgc|sgc/i.test(card.condition_grade);
+              const isGraded = (card as any).is_graded === true && !!card.condition_grade;
               const foil = shouldFoil({ isGraded, value: avg, threshold: 50 });
               const isOn = card.is_public;
               return (

@@ -148,6 +148,20 @@ export const CERT_ASK_TEXT = "I couldn't read every digit. Type the cert number 
 export const slabTitle = (s: Pick<SlabRead, "company" | "grade"> | null | undefined) =>
   s ? `${s.company === "other" ? "Graded" : s.company}${s.grade ? ` ${s.grade}` : ""}` : "";
 
+/** Grade badge for a slab: "PSA 8 · NM-MT", with "Black Label" / "Pristine" when the label says so. */
+export const slabBadge = (s: Pick<SlabRead, "company" | "grade" | "grade_words" | "special"> | null | undefined) =>
+  s ? [slabTitle(s), s.grade_words, s.special].filter(Boolean).join(" · ") : "";
+/** "Cert #12345678", plus "Verified by PSA" only when the company's own record confirmed it. */
+export const certLine = (s: Pick<SlabRead, "company" | "cert_number" | "psa"> | null | undefined) =>
+  !s?.cert_number ? "" : `Cert #${s.cert_number}${s.psa?.checked ? ` · Verified by ${SLAB_COMPANY_NAMES[s.company] ?? s.company}` : ""}`;
+/** Shown instead of a price when the price list has nothing for this exact grade. Never another grade's price. */
+export const noSalesText = (s: Pick<SlabRead, "company" | "grade"> | null | undefined) => `No recent sales for ${slabTitle(s) || "this grade"}`;
+/** eBay sold search for this exact slab: name + number + "PSA 8". */
+export const slabSoldQuery = (name: string, number: string | null | undefined, s: Pick<SlabRead, "company" | "grade"> | null | undefined) =>
+  [name, number, slabTitle(s)].map(v => String(v ?? "").trim()).filter(Boolean).join(" ");
+/** The label gave us the card and the grade; when it did not, the user is asked which card it is. */
+export const slabLabelRead = (s: Pick<SlabRead, "label_name" | "grade"> | null | undefined) => !!(s?.label_name && s.grade);
+
 /** What PSA's public cert record gives us (their field names). */
 export type PsaRecord = { CertNumber?: string; Year?: string; Brand?: string; CardNumber?: string; Subject?: string; Variety?: string; CardGrade?: string; GradeDescription?: string };
 

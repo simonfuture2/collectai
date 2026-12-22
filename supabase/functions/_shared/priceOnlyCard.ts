@@ -44,21 +44,26 @@ export function priceOnlyCardRow(
  */
 export function slabCardFields(slab: SlabRead, ladder: Record<string, number> | null | undefined, analysis: Record<string, unknown>, nowIso: string) {
   const grade = Number(slab.grade);
-  if (!slab.grade || !Number.isFinite(grade)) return {};
-  const found = rungForGrade(slab.company, slab.grade, slab.special);
+  const read = !!slab.grade && Number.isFinite(grade);
+  const found = read ? rungForGrade(slab.company, slab.grade, slab.special) : null;
   const rung = found && found !== "ungraded" ? found : null;
   const v = rung ? Number(ladder?.[rung]) : NaN;
   const value = Number.isFinite(v) && v > 0 ? v : null;
   const label = [slab.grade_words, slab.grade, slab.special].filter(Boolean).join(" ");
   const company = slab.company === "other" ? null : slab.company;
   return {
+    is_graded: true,
     grading_company: company,
+    grade: read ? slab.grade : null,
+    grade_special: slab.special || null,
+    cert_number: slab.cert_number || null,
+    cert_verified: !!slab.psa?.checked && !!slab.cert_number,
     grading_cert_number: slab.cert_number || null,
-    grade_numeric: grade,
-    condition_grade: [company, label].filter(Boolean).join(" "),
+    grade_numeric: read ? grade : null,
+    condition_grade: [company, label].filter(Boolean).join(" ") || null,
     estimated_value_low: value,
     estimated_value_high: value,
     authentication_data: { source: "slab_label", label: slab, psa_checked: !!slab.psa?.checked, scanned_at: nowIso },
-    ai_analysis: { ...analysis, ...(rung ? { pcRung: rung } : {}), confirmedGrade: { company, grade_numeric: grade, label, cert_number: slab.cert_number || null } },
+    ai_analysis: { ...analysis, ...(rung ? { pcRung: rung } : {}), ...(read ? { confirmedGrade: { company, grade_numeric: grade, label, cert_number: slab.cert_number || null } } : {}) },
   };
 }

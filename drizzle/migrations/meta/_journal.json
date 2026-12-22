@@ -288,6 +288,20 @@
       "when": 1797794480041,
       "tag": "0040_scan_tutorial_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1797908408868,
+      "tag": "0041_cards_graded_fields",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1797908906479,
+      "tag": "0042_pc_import_staging",
+      "breakpoints": true
     }
   ]
 }

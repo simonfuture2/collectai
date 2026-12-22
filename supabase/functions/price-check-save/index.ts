@@ -3,6 +3,9 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { z } from "npm:zod@3";
 import { priceOnlyCardRow, savePhotoError, type SavedCandidate } from "./rules.ts";
+import { slabCardFields } from "../_shared/priceOnlyCard.ts";
+import { findOwnedSlab } from "../_shared/slabChecks.ts";
+import { DUPLICATE_SLAB_TEXT, normalizeSlab } from "../_shared/slabLabel.ts";
 
 const Body = z.object({ priceCheckId: z.string().uuid(), folderId: z.string().uuid().optional(), scanPurpose: z.enum(["collection", "insight"]).optional(), backImagePath: z.string().min(3).max(500).optional(), frontOnly: z.boolean().optional() });
 const json = (b: unknown, status = 200) =>
@@ -52,6 +55,14 @@ Deno.serve(async (req) => {
       const reading = ident.best ?? ident ?? {};
       const row: Record<string, unknown> = priceOnlyCardRow(userId, check.image_path, selected, reading, new Date().toISOString(), scanPurpose ?? "collection");
       if (backImagePath) row.back_image_url = backImagePath;
+      const slab = normalizeSlab(ident.slab);
+      if (slab) {
+        // The same company + cert number is one physical slab: never add it twice.
+        const owned = await findOwnedSlab(admin, userId, slab);
+        if (owned) return json({ cardId: owned, duplicate: true, alreadyInCollection: true, message: DUPLICATE_SLAB_TEXT });
+        Object.assign(row, slabCardFields(slab, selected?.ladder, row.ai_analysis as Record<string, unknown>, new Date().toISOString()));
+        if (slab.label_year && !row.card_year) row.card_year = slab.label_year;
+      }
       const { data: card, error } = await admin.from("cards").insert(row).select("id").single();
       if (error) throw error;
       cardId = card.id;

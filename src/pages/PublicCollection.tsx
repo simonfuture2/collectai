@@ -54,7 +54,7 @@ export default function PublicCollection() {
 
       const { data: cardData } = await supabase
         .from("cards")
-        .select("id, card_name, card_set, card_year, condition_grade, estimated_value_low, estimated_value_high, image_url, pricecharting_id")
+        .select("id, card_name, card_set, card_year, condition_grade, estimated_value_low, estimated_value_high, image_url, pricecharting_id, is_graded")
         .eq("user_id", prof.id)
         .eq("is_public", true)
         .eq("scan_purpose", "collection")
@@ -261,8 +261,7 @@ export default function PublicCollection() {
               {cards.map((card) => {
                 const avg =
                   ((card.estimated_value_low || 0) + (card.estimated_value_high || 0)) / 2;
-                const isGraded =
-                  !!card.condition_grade && /psa|bgs|cgc|sgc/i.test(card.condition_grade);
+                const isGraded = (card as any).is_graded === true && !!card.condition_grade;
                 const foil = shouldFoil({ isGraded, value: avg, threshold: 50 });
                 return (
                   <div key={card.id} className="group">

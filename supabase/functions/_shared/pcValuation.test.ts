@@ -12,7 +12,9 @@ Deno.test("grade rungs map to PriceCharting keys", () => {
   assertEquals(rungForGrade("PSA", 10), "psa10"); // manual-only
   assertEquals(rungForGrade("BGS", 10), "bgs10");
   assertEquals(rungForGrade("TAG", 10), "tag10"); // condition-21
-  assertEquals(rungForGrade("PSA", 8.5), null);
+  assertEquals(rungForGrade("PSA", 8.5), "grade8"); // new-price covers 8 and 8.5
+  assertEquals(rungForGrade("PSA", 7.5), "grade7"); // cib-price covers 7 and 7.5
+  assertEquals(rungForGrade("PSA", 6.5), null);
 });
 
 Deno.test("cross-check flags only gaps over 25%", () => {

@@ -62,6 +62,9 @@ const CATEGORIES = [
   "video-games",
 ];
 
+// What the nightly run imports. Only Pokémon is in the stored list (Simon's choice); other guides run on request with ?category=.
+const DAILY_CATEGORIES = ["pokemon-cards"];
+
 const BASE = "https://www.pricecharting.com/price-guide/download-custom";
 const CHUNK_SIZE = 1000;
 
@@ -250,9 +253,16 @@ Deno.serve(async (req) => {
     );
 
     const results: any[] = [];
-    const force = new URL(req.url).searchParams.get("force") === "true";
+    const params = new URL(req.url).searchParams;
+    const force = params.get("force") === "true";
+    // ?category=pokemon-cards imports one price guide; ?refreshOnly=true skips the download and only re-values saved cards.
+    const only = params.get("category");
+    const refreshOnly = params.get("refreshOnly") === "true";
+    if (only && !CATEGORIES.includes(only)) {
+      return new Response(JSON.stringify({ ok: false, error: "Unknown category" }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
     const todayStart = new Date().toISOString().slice(0, 10) + "T00:00:00Z";
-    for (const category of CATEGORIES) {
+    for (const category of refreshOnly ? [] : only ? [only] : DAILY_CATEGORIES) {
       try {
         if (!force) {
           const { count } = await supabase

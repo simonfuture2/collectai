@@ -13,7 +13,10 @@
 export interface ValueResolvableCard {
   estimated_value_low?: number | null;
   estimated_value_high?: number | null;
+  /** The only thing that makes a card a graded slab. Rows loaded without it fall back to company + grade. */
+  is_graded?: boolean | null;
   grading_company?: string | null;
+  grade?: string | null;
   grade_numeric?: number | string | null;
   condition_grade?: string | null;
   ebay_recent_sales?: unknown;
@@ -48,12 +51,12 @@ export function resolveCardValue(card: ValueResolvableCard): ResolvedCardValue {
     (card.grade_numeric != null ? card.grade_numeric : null);
   const numeric = numericRaw != null ? num(numericRaw) : NaN;
 
-  const isSlab = !!company && Number.isFinite(numeric);
+  const isSlab = card.is_graded === undefined ? !!company && Number.isFinite(numeric) : card.is_graded === true;
   if (!isSlab) {
     return { value: storedMid, isSlab: false, gradeLabel: null, source: "stored estimate" };
   }
 
-  const key = String(company).toLowerCase();
+  const key = String(company ?? "").toLowerCase();
   const tier = analysis?.gradedValueEstimates?.[key] ?? {};
   const atGrade = num(tier?.valueAtGrade);
 
@@ -79,7 +82,7 @@ export function resolveCardValue(card: ValueResolvableCard): ResolvedCardValue {
   return {
     value,
     isSlab: true,
-    gradeLabel: `${String(company).toUpperCase()} ${numeric}`,
+    gradeLabel: [company ? String(company).toUpperCase() : "GRADED", Number.isFinite(numeric) ? String(numeric) : card.grade ?? ""].filter(Boolean).join(" "),
     source,
   };
 }

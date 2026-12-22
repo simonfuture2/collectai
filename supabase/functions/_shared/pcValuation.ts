@@ -29,6 +29,9 @@ export function rungForGrade(company?: string | null, grade?: number | string | 
     return null;
   }
   if (g === 9.5) return "grade9_5";
+  // PriceCharting prices 7 with 7.5 and 8 with 8.5 in one field; no other half grade has a price.
+  if (g === 7.5) return "grade7";
+  if (g === 8.5) return "grade8";
   if (Number.isInteger(g) && g >= 1 && g <= 9) return (`grade${g}`) as LadderKey;
   return null;
 }

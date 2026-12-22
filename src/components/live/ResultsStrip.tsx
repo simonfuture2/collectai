@@ -75,12 +75,13 @@ function Tile({ t, wide, onOpen, onRemove }: { t: LiveTile; wide: boolean; onOpe
             <>
               <p className={`text-[11px] font-semibold leading-tight ${wide ? "line-clamp-2" : "truncate"}`}>{name}{c?.number && t.kind === "card" ? ` #${c.number}` : ""}</p>
               <div className="flex items-center gap-1">
+                {t.slab && <span data-testid="grade-badge" className="shrink-0 rounded bg-primary px-1 text-[9px] font-semibold text-primary-foreground">{slabTitle(t.slab)}</span>}
                 {finish && <span className="truncate rounded bg-primary/30 px-1 text-[9px]">{finish}</span>}
                 {flag && <span className="text-[10px]">{flag}</span>}
               </div>
               <p className="truncate text-[10px] cam-muted">{t.kind === "sealed" ? t.sealed?.set : c?.set}</p>
               <p className="font-numeric text-sm font-bold leading-tight">
-                {t.kind === "sealed" ? (t.sealed?.price != null ? money(t.sealed.price) : "—") : t.slab ? `${slabTitle(t.slab)} ${graded != null ? money(graded) : "—"}` : raw != null ? `Raw ${money(raw)}` : "Raw —"}
+                {t.kind === "sealed" ? (t.sealed?.price != null ? money(t.sealed.price) : "—") : t.slab ? `Graded ${graded != null ? money(graded) : "—"}` : raw != null ? `Raw ${money(raw)}` : "Raw —"}
               </p>
               {t.kind === "card" && t.candidates.length > 1 && <p className="text-[9px] cam-muted">+{t.candidates.length - 1} matches</p>}
             </>

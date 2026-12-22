@@ -1055,19 +1055,24 @@ export type Database = {
           card_set: string | null
           card_year: string | null
           category: string | null
+          cert_number: string | null
+          cert_verified: boolean
           condition_grade: string | null
           created_at: string
           ebay_recent_sales: Json | null
           edition: string | null
           estimated_value_high: number | null
           estimated_value_low: number | null
+          grade: string | null
           grade_numeric: number | null
+          grade_special: string | null
           grading_cert_number: string | null
           grading_company: string | null
           id: string
           image_url: string
           insight_event: string | null
           is_authenticated: boolean
+          is_graded: boolean
           is_listed: boolean
           is_public: boolean
           item_type: string
@@ -1107,19 +1112,24 @@ export type Database = {
           card_set?: string | null
           card_year?: string | null
           category?: string | null
+          cert_number?: string | null
+          cert_verified?: boolean
           condition_grade?: string | null
           created_at?: string
           ebay_recent_sales?: Json | null
           edition?: string | null
           estimated_value_high?: number | null
           estimated_value_low?: number | null
+          grade?: string | null
           grade_numeric?: number | null
+          grade_special?: string | null
           grading_cert_number?: string | null
           grading_company?: string | null
           id?: string
           image_url: string
           insight_event?: string | null
           is_authenticated?: boolean
+          is_graded?: boolean
           is_listed?: boolean
           is_public?: boolean
           item_type?: string
@@ -1158,19 +1168,24 @@ export type Database = {
           card_set?: string | null
           card_year?: string | null
           category?: string | null
+          cert_number?: string | null
+          cert_verified?: boolean
           condition_grade?: string | null
           created_at?: string
           ebay_recent_sales?: Json | null
           edition?: string | null
           estimated_value_high?: number | null
           estimated_value_low?: number | null
+          grade?: string | null
           grade_numeric?: number | null
+          grade_special?: string | null
           grading_cert_number?: string | null
           grading_company?: string | null
           id?: string
           image_url?: string
           insight_event?: string | null
           is_authenticated?: boolean
+          is_graded?: boolean
           is_listed?: boolean
           is_public?: boolean
           item_type?: string
@@ -2191,6 +2206,88 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      pc_import_staging: {
+        Row: {
+          asin: string | null
+          bgs_10_price: number | null
+          box_only_price: number | null
+          cib_price: number | null
+          condition_17_price: number | null
+          condition_18_price: number | null
+          console_name: string | null
+          epid: string | null
+          genre: string | null
+          graded_price: number | null
+          id: number
+          loose_price: number | null
+          manual_only_price: number | null
+          new_price: number | null
+          product_name: string | null
+          release_date: string | null
+          retail_cib_buy: number | null
+          retail_cib_sell: number | null
+          retail_loose_buy: number | null
+          retail_loose_sell: number | null
+          retail_new_buy: number | null
+          retail_new_sell: number | null
+          sales_volume: number | null
+          upc: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          asin?: string | null
+          bgs_10_price?: number | null
+          box_only_price?: number | null
+          cib_price?: number | null
+          condition_17_price?: number | null
+          condition_18_price?: number | null
+          console_name?: string | null
+          epid?: string | null
+          genre?: string | null
+          graded_price?: number | null
+          id: number
+          loose_price?: number | null
+          manual_only_price?: number | null
+          new_price?: number | null
+          product_name?: string | null
+          release_date?: string | null
+          retail_cib_buy?: number | null
+          retail_cib_sell?: number | null
+          retail_loose_buy?: number | null
+          retail_loose_sell?: number | null
+          retail_new_buy?: number | null
+          retail_new_sell?: number | null
+          sales_volume?: number | null
+          upc?: string | null
+        }
+        Update: {
+          asin?: string | null
+          bgs_10_price?: number | null
+          box_only_price?: number | null
+          cib_price?: number | null
+          condition_17_price?: number | null
+          condition_18_price?: number | null
+          console_name?: string | null
+          epid?: string | null
+          genre?: string | null
+          graded_price?: number | null
+          id?: number
+          loose_price?: number | null
+          manual_only_price?: number | null
+          new_price?: number | null
+          product_name?: string | null
+          release_date?: string | null
+          retail_cib_buy?: number | null
+          retail_cib_sell?: number | null
+          retail_loose_buy?: number | null
+          retail_loose_sell?: number | null
+          retail_new_buy?: number | null
+          retail_new_sell?: number | null
+          sales_volume?: number | null
+          upc?: string | null
+        }
+        Relationships: []
       }
       price_check_lab_items: {
         Row: {

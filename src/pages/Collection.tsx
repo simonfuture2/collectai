@@ -52,7 +52,9 @@ interface Card {
   estimated_value_low: number | null;
   estimated_value_high: number | null;
   authentiseal_serial: string | null;
+  is_graded?: boolean | null;
   grading_company?: string | null;
+  grade?: string | null;
   grade_numeric?: number | string | null;
   ebay_recent_sales?: unknown;
 }
@@ -176,7 +178,7 @@ const Collection = () => {
     if (user) {
       supabase
         .from("cards")
-        .select("id, user_id, back_image_url, image_url, card_name, card_set, card_year, rarity, category, condition_grade, estimated_value_low, estimated_value_high, authentiseal_serial, is_authenticated, grading_company, grading_cert_number, grade_numeric, ebay_recent_sales, item_type, analysis_depth, analysis_status, analysis_started_at, pricecharting_id")
+        .select("id, user_id, back_image_url, image_url, card_name, card_set, card_year, rarity, category, condition_grade, estimated_value_low, estimated_value_high, authentiseal_serial, is_authenticated, grading_company, grading_cert_number, grade_numeric, is_graded, grade, grade_special, cert_number, cert_verified, ebay_recent_sales, item_type, analysis_depth, analysis_status, analysis_started_at, pricecharting_id")
         .eq("user_id", user.id)
         .eq("scan_purpose", "collection")
         .is("superseded_by_card_id", null)
@@ -383,7 +385,7 @@ const Collection = () => {
 
   // Stats
   const avgValue = filtered.length > 0 ? totalValue / filtered.length : 0;
-  const gradesCount = filtered.filter((c) => c.condition_grade).length;
+  const gradesCount = filtered.filter((c) => c.is_graded === true).length;
   const topCategory = useMemo(() => {
     if (filtered.length === 0) return null;
     const counts: Record<string, number> = {};
@@ -413,7 +415,10 @@ const Collection = () => {
   };
 
   const cardValue = (c: Card) => resolveCardValue(c).value;
-  const cardGradeLabel = (c: Card) => resolveCardValue(c).gradeLabel ?? c.condition_grade;
+  // A slab with no price at its own grade shows a dash, never another grade's price.
+  const valueText = (c: Card) => (c.is_graded === true && !(cardValue(c) > 0) ? "—" : `$${cardValue(c).toFixed(0)}`);
+  // Graded badge and foil: only a real slab (is_graded). A raw card's condition ("Near Mint") is not a grade.
+  const cardGradeLabel = (c: Card) => (c.is_graded === true ? resolveCardValue(c).gradeLabel : null);
 
   const rescanCard = async (card: Card, e?: React.MouseEvent) => {
     e?.stopPropagation();
@@ -850,9 +855,9 @@ const Collection = () => {
                     <TableCell>
                       {cardGradeLabel(card) ? (
                         <Badge variant="secondary" className="text-[10px]">{cardGradeLabel(card)}</Badge>
-                      ) : "—"}
+                      ) : card.condition_grade ? <span className="text-xs text-muted-foreground">{card.condition_grade}</span> : "—"}
                     </TableCell>
-                    <TableCell className="text-right font-medium">${cardValue(card).toFixed(0)}</TableCell>
+                    <TableCell className="text-right font-medium">{valueText(card)}</TableCell>
                     <TableCell>
                       <div className="flex items-center gap-0.5">
                         <Button variant="ghost" size="icon" className="h-7 w-auto px-1.5 gap-1" onClick={(e) => rescanCard(card, e)} disabled={rescanningId === card.id} title={withCost("Re-run full analysis", card as any, hasPro)} aria-label={withCost("Re-run full analysis", card as any, hasPro)}>
@@ -962,7 +967,7 @@ const Collection = () => {
                       <p className="text-xs text-muted-foreground truncate">{card.card_set}</p>
                       <div className="flex justify-between items-center mt-1.5">
                         <span className="text-xs sm:text-sm font-medium text-gradient-primary">
-                          ${cardValue(card).toFixed(0)}
+                          {valueText(card)}
                         </span>
                         {!bulkMode && (
                           <div className="flex items-center gap-0.5">

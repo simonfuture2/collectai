@@ -127,7 +127,9 @@ test("a slab is saved with its label grade and only its own grade's list price",
   assert.equal(f.condition_grade, "PSA NM-MT 8"); assert.equal(f.estimated_value_low, 900); assert.equal(f.ai_analysis.pcRung, "grade8");
   const none = slabCardFields(normalizeSlab(dragonite)!, { ungraded: 239.18 }, {}, "x") as Record<string, any>;
   assert.equal(none.estimated_value_low, null); // never the raw price for a graded slab
-  assert.deepEqual(slabCardFields(normalizeSlab({ company: "PSA", grade: "" })!, {}, {}, "x"), {});
+  // An unread grade is still a slab: marked graded, with no value rather than the raw price.
+  const unread = slabCardFields(normalizeSlab({ company: "PSA", grade: "" })!, { ungraded: 239.18 }, {}, "x") as Record<string, any>;
+  assert.equal(unread.is_graded, true); assert.equal(unread.grade_numeric, null); assert.equal(unread.estimated_value_low, null);
 });
 
 test("full analysis prices the slab's grade and still bills like any other card", () => {

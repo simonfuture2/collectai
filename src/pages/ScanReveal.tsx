@@ -347,7 +347,7 @@ const ScanReveal = () => {
                     <>
                       {(() => {
                         const foilOn = shouldFoil({
-                          isGraded: !!card?.condition_grade,
+                          isGraded: (card as any)?.is_graded === true,
                           value: Math.max(rawValue, gradedValue || 0),
                           threshold: 50,
                         });
@@ -356,7 +356,7 @@ const ScanReveal = () => {
                             active={foilOn}
                             radiusClassName="rounded-xl"
                             badge={
-                              card?.condition_grade
+                              (card as any)?.is_graded === true
                                 ? <FoilBadge label="GRADED" />
                                 : foilOn
                                 ? <FoilBadge label={`$${Math.round(rawValue)}+`} />
