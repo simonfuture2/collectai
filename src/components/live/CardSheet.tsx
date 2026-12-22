@@ -6,7 +6,8 @@ import PriceChartingAttribution from "@/components/PriceChartingAttribution";
 import { finishOf, samePrinting, cardMoney, ungradedPrice } from "@/lib/priceLadder";
 import { flagFor } from "@/lib/liveDetect";
 import { buyOffer, readShopMode } from "@/lib/partnerShops";
-import { ebaySoldUrl, selectedOf, type LiveTile, type ScanMode } from "./types";
+import { ebaySoldUrl, selectedOf, slabPrice, tileFinish, type LiveTile, type ScanMode } from "./types";
+import { DUPLICATE_SLAB_TEXT, SLAB_COMPANY_NAMES, slabTitle } from "@/lib/slabLabel";
 
 const PRICE_TILES: [string, string][] = [["ungraded", "Ungraded"], ["grade9", "PSA 9"], ["psa10", "PSA 10"], ["bgs10", "BGS 10"]];
 const fmt = cardMoney;
@@ -25,6 +26,8 @@ export default function CardSheet({ tile, mode, onClose, onSelect, onSave, busy,
   const saveLabel = mode === "insight" ? "Save to Insights – free" : "Add to collection";
   const name = c?.name.replace(/\[[^\]]*\]/g, "").replace(/#\s*\S+/g, "").replace(/\s+/g, " ").trim();
   const flag = flagFor(tile?.language);
+  const slab = tile?.slab ?? null;
+  const graded = tile && slab ? slabPrice(tile, c) : null;
 
   return (
     <Drawer open={!!tile} onOpenChange={(o) => !o && onClose()}>
@@ -58,7 +61,8 @@ export default function CardSheet({ tile, mode, onClose, onSelect, onSave, busy,
                 <div className="min-w-0">
                   <DrawerTitle className="font-display text-lg leading-tight">{c ? `${name}${c.number ? ` #${c.number}` : ""}` : tile.needsConfirmation ? "Which one is yours?" : "No match"}</DrawerTitle>
                   <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
-                    {c && <span className="rounded-full bg-primary/15 px-2 py-0.5 text-primary">{finishOf(c.name)}</span>}
+                    {slab && <span className="rounded-full bg-primary px-2 py-0.5 font-semibold text-primary-foreground">{slabTitle(slab)}</span>}
+                    {c && <span className="rounded-full bg-primary/15 px-2 py-0.5 text-primary">{tileFinish(tile, c)}</span>}
                     {flag && <span>{flag} {tile.language}</span>}
                   </div>
                   <p className="mt-1 text-sm text-muted-foreground">{c?.set}</p>
@@ -75,7 +79,7 @@ export default function CardSheet({ tile, mode, onClose, onSelect, onSave, busy,
                       <button key={o.productId} type="button" disabled={busy} onClick={() => onSelect(o.productId)}
                         className="snap-start min-h-14 w-32 shrink-0 rounded-xl border border-border p-2 text-left">
                         {tile.preview && anchor && (c || (tile.printed?.name && tile.printed?.collector_number)) && samePrinting(o, anchor) && <div className="mb-1.5 h-24 overflow-hidden rounded-md"><img src={tile.preview} alt="Your scan" className="h-full w-full object-contain" /></div>}
-                        <span className="mb-1 inline-block rounded-full bg-primary/15 px-2 py-0.5 text-[10px] text-primary">{finishOf(o.name)}</span>
+                        <span className="mb-1 inline-block rounded-full bg-primary/15 px-2 py-0.5 text-[10px] text-primary">{c && o.productId === c.productId ? tileFinish(tile, o) : finishOf(o.name)}</span>
                         <p className="line-clamp-2 text-xs font-semibold leading-tight">{o.name}</p>
                         <p className="text-[10px] leading-snug text-muted-foreground">{numberText(o) ? `${numberText(o)} · ` : ""}{o.set}</p>
                         {!tile.needsConfirmation && <p className="font-numeric text-sm font-bold">{fmt(ungradedPrice(o.ladder))}</p>}
@@ -87,16 +91,31 @@ export default function CardSheet({ tile, mode, onClose, onSelect, onSave, busy,
 
               {c ? (
                 <>
+                  {slab && (
+                    <div className="mt-4 rounded-xl bg-muted px-3 py-3 text-sm" data-testid="slab-info">
+                      <div className="flex items-baseline justify-between gap-3">
+                        <span className="font-semibold">{slabTitle(slab)}{slab.grade_words ? ` · ${slab.grade_words}` : ""}{slab.special ? ` · ${slab.special}` : ""}</span>
+                        <span className="font-numeric text-lg font-bold">{graded != null ? fmt(graded) : "—"}</span>
+                      </div>
+                      {graded == null && <p className="mt-1 text-xs text-muted-foreground">No price for this grade in the price list.</p>}
+                      <p className="mt-1 text-xs text-muted-foreground">{slab.cert_number ? `Cert ${slab.cert_number}` : "Cert number not read"}{slab.psa?.checked ? " · matches PSA's record" : ""}</p>
+                      {slab.duplicate_card_id && <p role="status" className="mt-1 text-xs font-semibold text-primary">{DUPLICATE_SLAB_TEXT}</p>}
+                      {slab.verify_url && SLAB_COMPANY_NAMES[slab.company] && (
+                        <a href={slab.verify_url} target="_blank" rel="noreferrer" className="mt-1 inline-flex min-h-12 items-center gap-1 text-sm text-primary">
+                          Verify on {SLAB_COMPANY_NAMES[slab.company]} <ExternalLink className="h-3.5 w-3.5" /></a>
+                      )}
+                    </div>
+                  )}
                   <div className="mt-4 grid grid-cols-4 gap-1.5">
                     {PRICE_TILES.filter(([k]) => Number(c.ladder?.[k]) > 0).map(([k, l]) => (
-                      <div key={k} className={`rounded-xl px-1 py-2 text-center ${k === "ungraded" ? "gradient-primary text-primary-foreground" : "bg-muted"}`}>
+                      <div key={k} className={`rounded-xl px-1 py-2 text-center ${k === (slab ? slab.rung : "ungraded") ? "gradient-primary text-primary-foreground" : "bg-muted"}`}>
                         <p className="text-[10px] opacity-80">{l}</p>
                         <p className="font-numeric text-sm font-bold">{fmt(c.ladder?.[k])}</p>
                       </div>
                     ))}
                   </div>
                   <PriceChartingAttribution productId={c.productId} url={c.url} className="mt-2" linkClassName="min-h-12" />
-                  <ShopOffer value={Number(c.ladder?.ungraded)} />
+                  <ShopOffer value={slab ? Number(graded) : Number(c.ladder?.ungraded)} />
                 </>
               ) : <p className="mt-4 text-sm text-muted-foreground">Pick the card and finish that match yours. Prices appear after you choose.</p>}
 

@@ -5,6 +5,9 @@ import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { z } from "npm:zod@3";
 import { priceOnlyCardRow } from "../_shared/priceOnlyCard.ts";
 import { readyToAdd, type CollectResult } from "../_shared/collectVerify.ts";
+import { findOwnedSlab } from "../_shared/slabChecks.ts";
+import { DUPLICATE_SLAB_TEXT } from "../_shared/slabLabel.ts";
+import { slabCardFields } from "../_shared/priceOnlyCard.ts";
 
 const Body = z.object({ draftId: z.string().uuid() });
 const json = (b: unknown, status = 200) =>
@@ -35,6 +38,9 @@ Deno.serve(async (req) => {
       return json({ error: "Save the front and back photos first", needsBack: !draft.back_path }, 400);
     }
     const result = draft.extracted as CollectResult;
+    // The same company + cert number is one physical slab: never add it twice.
+    const owned = result?.slab ? await findOwnedSlab(admin, userId, result.slab) : null;
+    if (owned) return json({ error: DUPLICATE_SLAB_TEXT, alreadyInCollection: true, cardId: owned }, 409);
     if (!readyToAdd(result, draft.pricecharting_id)) return json({ error: "Check your photos and choose your card first" }, 400);
     const pick = result.options.find(o => Number(o.productId) === Number(draft.pricecharting_id))!;
     const printed = result.printed ?? { name: "" };
@@ -44,6 +50,8 @@ Deno.serve(async (req) => {
       new Date().toISOString(), "collection");
     row.back_image_url = draft.back_path;
     if (!row.variant && pick.finish && pick.finish !== "Normal") row.variant = pick.finish;
+    if (result.slab) Object.assign(row, slabCardFields(result.slab, pick.ladder, row.ai_analysis as Record<string, unknown>, new Date().toISOString()));
+    if (result.slab?.label_year && !row.card_year) row.card_year = result.slab.label_year;
 
     // Claim the draft first so two taps can never create two cards.
     const { data: claimed } = await admin.from("collection_drafts").update({ status: "added" })

@@ -48,6 +48,8 @@ export interface RunAnalysisInput {
   // When provided, the pipeline treats the card as already-graded: search terms
   // are biased toward graded comps and the AI is instructed to price the
   // confirmed slab grade instead of predicting one.
+  /** With a known slab grade: leave out the AI grade estimate entirely. */
+  skipPreGrade?: boolean;
   knownGrade?: {
     company: string;
     numeric: number;
@@ -483,6 +485,7 @@ GRADE-CEILING RULE (MANDATORY):
       currentGradeEstimate: gradeStr,
     };
     analysis.dataSource = `${analysis.dataSource} (confirmed slab grade)`;
+    if (input.skipPreGrade) delete analysis.preGradingAnalysis;
   }
 
   // ===== Graded anchor: the value we trust for a confirmed slab =====

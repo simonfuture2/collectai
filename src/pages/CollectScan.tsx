@@ -5,12 +5,13 @@ import { ArrowLeft, Camera, Check, CheckCircle2, HelpCircle, Loader2, RefreshCw,
 import { supabase } from "@/integrations/supabase/client";
 import { pickBackPhoto } from "@/lib/backPhoto";
 import {
-  backStep, cleanCardName, isResumable, nextAfterSave, numberOfTotal, resumeStep, stepLabel, toQueue,
+  addedText, backStep, cleanCardName, collectText, isResumable, nextAfterSave, numberOfTotal, resumeStep, stepLabel, toQueue,
   type CollectStep, type QueueItem, type Side,
 } from "@/lib/collectFlow";
 import { createDraft, discardDraft, readDraftPhoto, saveDraftPhoto, type CollectDraft } from "@/lib/collectPhotos";
 import { cropToBox, findCorners, loadPhoto, toJpeg, upright } from "@/lib/cardCrop";
 import { EDGES_TEXT } from "@/lib/scanRejection";
+import { CERT_ASK_TEXT, DUPLICATE_SLAB_TEXT, SLAB_COMPANY_NAMES, slabTitle, validCert } from "@/lib/slabLabel";
 import type { CollectOption, CollectResult } from "@/lib/collectVerify";
 import { CAMERA_CONSTRAINTS, enableContinuousFocus, takeStill } from "@/lib/cameraStill";
 import HelpSheet from "@/components/live/HelpSheet";
@@ -73,7 +74,9 @@ export default function CollectScan() {
   const [result, setResult] = useState<CollectResult | null>(null);
   const [checkError, setCheckError] = useState<string | null>(null);
   const [pickOpen, setPickOpen] = useState(false);
-  const [busy, setBusy] = useState<"confirm" | "add" | "discard" | null>(null);
+  const [busy, setBusy] = useState<"confirm" | "add" | "discard" | "cert" | null>(null);
+  const [isSlab, setIsSlab] = useState(false);
+  const [certInput, setCertInput] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [cardId, setCardId] = useState<string | null>(null);
@@ -86,6 +89,7 @@ export default function CollectScan() {
 
   const item = queue.items[queue.index] ?? null;
   const cameraStep = step === "front" || step === "back";
+  const words = collectText(isSlab);
 
   /* ------------------------------ sign-in, hand-over, unfinished card ------------------------------ */
   useEffect(() => {
@@ -197,6 +201,7 @@ export default function CollectScan() {
       if (!draft) setDraft(current);
       const original = file ?? await toJpeg(still, 0.95);
       const [found, read] = await Promise.all([findCorners(still), readDraftPhoto(userId, current, side, original)]);
+      if (side === "front") setIsSlab(read.is_slab); // the front photo says whether this is a slab
       const card = found ?? cropToBox(still, read.box_2d);
       if (!card) { setNotice(EDGES_TEXT); return; }
       // What the user approves next is exactly what gets saved: just the card, upright.
@@ -246,6 +251,7 @@ export default function CollectScan() {
       return;
     }
     setResult(r);
+    setIsSlab(!!r.slab); setCertInput(r.slab?.cert_partial ?? "");
     setDraft(prev => (prev ? { ...prev, extracted: r } : prev));
     setStep("result");
   }, []);
@@ -267,12 +273,23 @@ export default function CollectScan() {
     setResult(data as CollectResult); setPickOpen(false);
   };
 
+  const saveCert = async () => {
+    if (!draft || !validCert(certInput)) return;
+    setBusy("cert"); setActionError(null);
+    const { data, error } = await supabase.functions.invoke("verify-collect-photos", { body: { draftId: draft.id, action: "cert", cert: certInput.trim() } });
+    setBusy(null);
+    if (error || data?.error) { setActionError(error ? (await failure(error)).message : String(data.error)); return; }
+    setResult(data as CollectResult);
+  };
+
   const addCard = async () => {
     if (!draft) return;
     setBusy("add"); setActionError(null);
     const { data, error } = await supabase.functions.invoke("collect-add", { body: { draftId: draft.id } });
     if (error || !data?.cardId) {
       setBusy(null);
+      const body = error ? await (error as { context?: Response }).context?.clone().json().catch(() => null) : data;
+      if (body?.alreadyInCollection && body.cardId) { setResult(prev => (prev ? { ...prev, duplicateCardId: String(body.cardId), message: DUPLICATE_SLAB_TEXT } : prev)); return; }
       setActionError(error ? (await failure(error)).message : String(data?.error ?? "Could not add the card. Please try again."));
       return;
     }
@@ -291,6 +308,7 @@ export default function CollectScan() {
   const resetCard = () => {
     for (const s of [shots.front, shots.back]) if (s?.blob) URL.revokeObjectURL(s.url);
     setDraft(null); setShots({ front: null, back: null }); setSave({ front: "idle", back: "idle" });
+    setIsSlab(false); setCertInput("");
     setResult(null); setNotice(null); setCheckError(null); setActionError(null); setOutcome(null); setCardId(null); setPickOpen(false);
   };
 
@@ -315,6 +333,7 @@ export default function CollectScan() {
     setSave({ front: d.front_path ? "saved" : "idle", back: d.back_path ? "saved" : "idle" });
     const to = resumeStep(d);
     if (to === "result") setResult(d.extracted as CollectResult);
+    setIsSlab(!!d.extracted?.slab); setCertInput(d.extracted?.slab?.cert_partial ?? "");
     if (d.status === "failed" && d.extracted?.message) setNotice(String(d.extracted.message));
     setResume(null); setStep(to);
   };
@@ -349,7 +368,7 @@ export default function CollectScan() {
             </button>
           ) : (
             <>
-              <h1 className="text-center font-display text-2xl font-bold">Is the whole card sharp and easy to see?</h1>
+              <h1 className="text-center font-display text-2xl font-bold">{words.check}</h1>
               <button type="button" className={primaryBtn} disabled={state === "saving"} onClick={() => void looksGood(side)}>
                 {state === "saving" ? <><Loader2 className="h-5 w-5 animate-spin" /> Saving…</> : <><Check className="h-5 w-5" /> Looks good</>}
               </button>
@@ -430,15 +449,18 @@ export default function CollectScan() {
             </div>
             <div className="flex shrink-0 flex-col gap-4 landscape:w-80 landscape:justify-center">
               {item?.name && <p className="cam-muted text-center text-base">Adding: {cleanCardName(item.name)}</p>}
-              <h1 className="text-center font-display text-2xl font-bold">Put your card on a flat table in a bright room. Take it out of the sleeve if you can.</h1>
+              <h1 className="text-center font-display text-2xl font-bold">{words.ready}</h1>
               <button type="button" className={primaryBtn} onClick={() => { void startCamera(); setStep("front"); }}>I'm ready</button>
+              <button type="button" className={quietBtn} aria-pressed={isSlab} onClick={() => setIsSlab(v => !v)}>
+                {isSlab ? <><Check className="h-5 w-5" /> It's a graded slab</> : "It's a graded slab"}
+              </button>
             </div>
           </>
         ) : cameraStep ? (
           <div className="flex shrink-0 flex-col items-center gap-3 landscape:w-80 landscape:justify-center">
             {notice && <p role="alert" className="rounded-2xl bg-destructive/25 px-4 py-3 text-center text-lg font-semibold">{notice}</p>}
             {preparing && <p role="status" className="flex min-h-14 items-center justify-center gap-3 text-2xl font-bold"><Loader2 className="h-6 w-6 animate-spin" /> Getting your photo ready...</p>}
-            {!preparing && <h1 className="text-center font-display text-2xl font-bold">{notice === EDGES_TEXT ? "Retake the photo." : step === "front" ? "Take a photo of the FRONT." : "Take a photo of the BACK."}</h1>}
+            {!preparing && <h1 className="text-center font-display text-2xl font-bold">{notice === EDGES_TEXT ? "Retake the photo." : step === "front" ? words.front : words.back}</h1>}
             <button type="button" aria-label={notice === EDGES_TEXT ? "Retake" : step === "front" ? "Take front photo" : "Take back photo"} disabled={cam === "starting" || preparing}
               onClick={() => void takePhoto(step as Side)}
               className="flex h-20 w-20 items-center justify-center rounded-full border-4 border-[hsl(var(--cam-fg))] disabled:opacity-40">
@@ -454,7 +476,7 @@ export default function CollectScan() {
                   animate={{ rotateY: [0, 180, 180, 0] }} transition={{ duration: 2.6, times: [0, 0.4, 0.75, 1], repeat: Infinity, ease: "easeInOut" }} />
               </div>
               <div className="flex shrink-0 flex-col gap-4 landscape:w-80 landscape:justify-center">
-                <h1 className="text-center font-display text-3xl font-bold">Now turn the card over.</h1>
+                <h1 className="text-center font-display text-3xl font-bold">{words.flip}</h1>
                 <button type="button" className={primaryBtn} onClick={() => setStep("back")}>Done</button>
               </div>
             </>
@@ -482,13 +504,47 @@ export default function CollectScan() {
                 <Photo shot={shots.back} alt="Back photo" />
               </div>
               <div className="flex max-h-[60%] shrink-0 flex-col gap-3 overflow-y-auto landscape:max-h-none landscape:w-96 landscape:justify-center">
-                {chosen && !pickOpen ? (
+                {result.duplicateCardId ? (
+                  <>
+                    <h1 className="text-center font-display text-2xl font-bold">{DUPLICATE_SLAB_TEXT}</h1>
+                    {result.slab && <p className="cam-muted text-center text-lg">{slabTitle(result.slab)} · Cert {result.slab.cert_number}</p>}
+                    <button type="button" className={primaryBtn} onClick={() => navigate(`/card/${result.duplicateCardId}`)}>Open the card</button>
+                    <button type="button" className={quietBtn} onClick={nextCard}>Add another card</button>
+                  </>
+                ) : chosen && !pickOpen ? (
                   <>
                     <div className="text-center">
                       <h1 className="font-display text-3xl font-bold">{cleanCardName(chosen.name)}</h1>
                       <p className="cam-muted mt-1 text-lg">{[chosen.set, numberOfTotal(chosen.number, result.printed?.set_total)].filter(Boolean).join(" · ")}</p>
                       <span className="mt-2 inline-block rounded-full bg-[hsl(var(--cam-fg))] px-4 py-1 text-base font-semibold text-[hsl(var(--cam-bg))]">{chosen.finish}</span>
                     </div>
+                    {result.slab && (
+                      <div className="cam-glass rounded-2xl px-4 py-3 text-center" data-testid="slab-info">
+                        <p className="text-xl font-bold">{slabTitle(result.slab)}{result.slab.grade_words ? ` · ${result.slab.grade_words}` : ""}{result.slab.special ? ` · ${result.slab.special}` : ""}</p>
+                        {result.slab.cert_number ? (
+                          <>
+                            <p className="cam-muted mt-1 text-base">Cert {result.slab.cert_number}{result.slab.psa?.checked ? " · matches PSA's record" : ""}</p>
+                            {result.slab.verify_url && SLAB_COMPANY_NAMES[result.slab.company] && (
+                              <a href={result.slab.verify_url} target="_blank" rel="noreferrer" className="mt-1 inline-flex min-h-12 items-center justify-center text-base font-semibold underline">
+                                Verify on {SLAB_COMPANY_NAMES[result.slab.company]}</a>
+                            )}
+                          </>
+                        ) : (
+                          <>
+                            <label htmlFor="cert" className="mt-2 block text-base">{CERT_ASK_TEXT}</label>
+                            <div className="mt-2 flex gap-2">
+                              <input id="cert" inputMode="numeric" pattern="[0-9]*" autoComplete="off" value={certInput} maxLength={14}
+                                onChange={e => setCertInput(e.target.value.replace(/[^0-9A-Za-z]/g, ""))}
+                                className="min-h-14 min-w-0 flex-1 select-text rounded-2xl bg-[hsl(var(--cam-fg))] px-4 text-center text-xl font-semibold tracking-widest text-[hsl(var(--cam-bg))]" />
+                              <button type="button" className="cam-glass min-h-14 shrink-0 rounded-2xl px-5 text-lg font-semibold disabled:opacity-50"
+                                disabled={busy !== null || !validCert(certInput)} onClick={() => void saveCert()}>
+                                {busy === "cert" ? <Loader2 className="h-5 w-5 animate-spin" /> : "Save"}
+                              </button>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    )}
                     {result.warnings.map(w => <p key={w} className="rounded-2xl bg-yellow-400/20 px-4 py-3 text-center text-base">{w}</p>)}
                     {actionError && <p role="alert" className="text-center text-base text-destructive">{actionError}</p>}
                     <button type="button" className={primaryBtn} disabled={busy !== null} onClick={() => void addCard()}>
@@ -537,9 +593,7 @@ export default function CollectScan() {
               <div className="flex min-h-0 flex-1 items-center justify-center"><CheckCircle2 className="cam-ok h-28 w-28" aria-hidden /></div>
               <div className="flex shrink-0 flex-col gap-3 landscape:w-96 landscape:justify-center">
                 <h1 className="text-center font-display text-2xl font-bold">
-                  {outcome?.kind === "studying" ? "Added! We're studying your card for a grade estimate. This takes about a minute."
-                    : outcome?.kind === "credits" ? "Added! You're out of credits, so the grade estimate hasn't started. Open the card and tap Run full analysis when you're ready."
-                    : `Added! The grade estimate couldn't start${outcome?.kind === "notStarted" ? `: ${outcome.reason}` : "."} Open the card and tap Run full analysis to try again.`}
+                  {addedText(isSlab, outcome)}
                 </h1>
                 <button type="button" className={primaryBtn} onClick={nextCard}>{remaining > 0 ? `Next card (${queue.index + 2} of ${queue.items.length})` : "Add another card"}</button>
                 <button type="button" className={quietBtn} onClick={() => { writeQueue({ items: [], index: 0 }); navigate("/collection"); }}>See my collection</button>

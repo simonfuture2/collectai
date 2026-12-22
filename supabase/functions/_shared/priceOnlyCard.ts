@@ -1,4 +1,6 @@
 // Shared pure builder for the price-only card row. Never invents a price.
+import { rungForGrade } from "./pcValuation.ts";
+import type { SlabRead } from "./slabLabel.ts";
 export type SavedCandidate = {
   productId: number; name: string; set?: string | null; number?: string | null;
   ladder?: Record<string, number> | null;
@@ -33,5 +35,30 @@ export function priceOnlyCardRow(
     estimated_value_low: ungraded,
     estimated_value_high: ungraded,
     ai_analysis: { valuationSource: "pricecharting", note: "Price only" },
+  };
+}
+
+/**
+ * Extra card fields for a graded slab: the grade comes from the label (never an estimate) and the value
+ * only from the price list's rung for that grade; no rung price means no value, never the raw price.
+ */
+export function slabCardFields(slab: SlabRead, ladder: Record<string, number> | null | undefined, analysis: Record<string, unknown>, nowIso: string) {
+  const grade = Number(slab.grade);
+  if (!slab.grade || !Number.isFinite(grade)) return {};
+  const found = rungForGrade(slab.company, slab.grade, slab.special);
+  const rung = found && found !== "ungraded" ? found : null;
+  const v = rung ? Number(ladder?.[rung]) : NaN;
+  const value = Number.isFinite(v) && v > 0 ? v : null;
+  const label = [slab.grade_words, slab.grade, slab.special].filter(Boolean).join(" ");
+  const company = slab.company === "other" ? null : slab.company;
+  return {
+    grading_company: company,
+    grading_cert_number: slab.cert_number || null,
+    grade_numeric: grade,
+    condition_grade: [company, label].filter(Boolean).join(" "),
+    estimated_value_low: value,
+    estimated_value_high: value,
+    authentication_data: { source: "slab_label", label: slab, psa_checked: !!slab.psa?.checked, scanned_at: nowIso },
+    ai_analysis: { ...analysis, ...(rung ? { pcRung: rung } : {}), confirmedGrade: { company, grade_numeric: grade, label, cert_number: slab.cert_number || null } },
   };
 }

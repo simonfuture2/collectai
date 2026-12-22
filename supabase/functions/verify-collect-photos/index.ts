@@ -6,7 +6,10 @@ import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { z } from "npm:zod@3";
 import { geminiVisionJson, lastGeminiFailure } from "../_shared/gemini.ts";
 import { readCrop, SCAN_MODEL } from "../_shared/scanRejection.ts";
-import { lookupPrintedCard } from "../_shared/cardLookup.ts";
+import { lookupScannedCard } from "../_shared/cardLookup.ts";
+import { checkSlab } from "../_shared/slabChecks.ts";
+import { certLookupUrl, cleanCert, DUPLICATE_SLAB_TEXT, slabFinishLabel, type SlabRead } from "../_shared/slabLabel.ts";
+import { rungForGrade } from "../_shared/pcValuation.ts";
 import { finishOf, MATCH_NONE_TEXT } from "../_shared/cardMatching.ts";
 import {
   COLLECT_BACK_PROMPT, COLLECT_FRONT_PROMPT, collectSchema, expectedChoice, MISMATCH_TEXT, verifyPair,
@@ -15,10 +18,18 @@ import {
 
 const Body = z.object({
   draftId: z.string().uuid(),
-  action: z.enum(["verify", "confirm", "prepare"]).default("verify"),
+  action: z.enum(["verify", "confirm", "prepare", "cert"]).default("verify"),
+  /** Typed by the user when a digit on the label could not be read. */
+  cert: z.string().trim().regex(/^[A-Za-z0-9 -]{4,20}$/).optional(),
   side: z.enum(["front", "back"]).optional(),
   productId: z.number().int().positive().optional(),
 });
+/** What the result screen needs to know about a slab. */
+const slabInfo = (slab: SlabRead) => {
+  const rung = slab.grade ? rungForGrade(slab.company, slab.grade, slab.special) : null;
+  return { ...slab, verify_url: certLookupUrl(slab.company, slab.cert_number), rung: rung && rung !== "ungraded" ? rung : null };
+};
+
 const json = (b: unknown, status = 200) =>
   new Response(JSON.stringify(b), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
@@ -35,7 +46,7 @@ Deno.serve(async (req) => {
 
     const parsed = Body.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return json({ error: parsed.error.flatten().fieldErrors }, 400);
-    const { draftId, action, productId, side } = parsed.data;
+    const { draftId, action, productId, side, cert } = parsed.data;
 
     const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
     const { data: draft } = await admin.from("collection_drafts").select("*").eq("id", draftId).eq("user_id", userId).maybeSingle();
@@ -46,9 +57,26 @@ Deno.serve(async (req) => {
       const result = draft.extracted as CollectResult;
       const pick = (result?.options ?? []).find(o => Number(o.productId) === productId);
       if (!result?.ok || !pick) return json({ error: "Choose one of the cards shown for this photo" }, 400);
-      const next: CollectResult = { ...result, needsConfirmation: false, mismatch: false, selectedId: pick.productId };
+      // A slab's finish comes from its label, even when the list leaves that entry unmarked.
+      const finish = result.slab ? slabFinishLabel(pick.finish, result.slab) : pick.finish;
+      const next: CollectResult = { ...result, needsConfirmation: false, mismatch: false, selectedId: pick.productId,
+        options: result.options.map(o => (o.productId === pick.productId ? { ...o, finish } : o)) };
       const { error } = await admin.from("collection_drafts")
-        .update({ extracted: next, pricecharting_id: pick.productId, finish: pick.finish }).eq("id", draftId);
+        .update({ extracted: next, pricecharting_id: pick.productId, finish }).eq("id", draftId);
+      if (error) throw error;
+      return json(next);
+    }
+
+    if (action === "cert") {
+      // The user typed the cert number the photo read could not make out.
+      const result = draft.extracted as CollectResult;
+      const typed = cleanCert(cert);
+      if (!result?.ok || !result.slab) return json({ error: "This card isn't a graded slab" }, 400);
+      if (!typed) return json({ error: "Type the cert number from the label" }, 400);
+      const checked = await checkSlab(admin, userId, { ...result.slab, cert_number: typed, cert_partial: "" }, "verify-collect-photos");
+      const next: CollectResult = { ...result, slab: slabInfo(checked.slab), duplicateCardId: checked.duplicateCardId,
+        message: checked.duplicateCardId ? DUPLICATE_SLAB_TEXT : result.mismatch ? result.message : null };
+      const { error } = await admin.from("collection_drafts").update({ extracted: next }).eq("id", draftId);
       if (error) throw error;
       return json(next);
     }
@@ -70,7 +98,9 @@ Deno.serve(async (req) => {
         return json({ error: "We couldn't get your photo ready. Please try again." }, 503);
       }
       const crop = readCrop(read);
-      return json({ box_2d: crop.box, rotation_needed: crop.rotation });
+      const r = Array.isArray(read) ? read[0] : read;
+      const isSlab = ["slab_front", "slab_back"].includes(String(r?.image_type ?? "")) || r?.holder === "slab";
+      return json({ box_2d: crop.box, rotation_needed: crop.rotation, is_slab: isSlab });
     }
 
     if (draft.front_path !== `${folder}front.jpg` || draft.back_path !== `${folder}back.jpg`) {
@@ -104,10 +134,17 @@ Deno.serve(async (req) => {
     let finish: string | null = draft.finish ?? null;
 
     if (verdict.ok && verdict.card) {
-      const found = await lookupPrintedCard(verdict.card as any, admin);
+      // A slab: PSA's own record (when a token is set) wins over the label read, then the label decides the card.
+      const slabRead = (verdict.card.slab ?? null) as SlabRead | null;
+      const checked = slabRead ? await checkSlab(admin, userId, slabRead, "verify-collect-photos") : null;
+      const found = await lookupScannedCard({ ...verdict.card, slab: checked?.slab ?? null } as any, admin);
       const options: CollectOption[] = found.candidates.map(c => ({
-        productId: c.productId, name: c.name, set: c.set, number: c.number, finish: finishOf(c.name), ladder: c.ladder as Record<string, number>,
+        productId: c.productId, name: c.name, set: c.set, number: c.number, ladder: c.ladder as Record<string, number>,
+        finish: checked && c.productId === found.selected?.productId ? slabFinishLabel(finishOf(c.name), checked.slab) : finishOf(c.name),
       }));
+      if (checked) {
+        result = { ...result, printed: { ...verdict.card, ...found.reading, slab: checked.slab } as any, slab: slabInfo(checked.slab), duplicateCardId: checked.duplicateCardId };
+      }
       if (found.level === "NONE" || !options.length) {
         result = { ...result, ok: false, retake: "front", message: MATCH_NONE_TEXT, level: "NONE" };
       } else {
@@ -127,6 +164,7 @@ Deno.serve(async (req) => {
       }
     }
 
+    if (result.ok && result.duplicateCardId) result = { ...result, message: DUPLICATE_SLAB_TEXT };
     const { error: upErr } = await admin.from("collection_drafts").update({
       status: result.ok ? "in_progress" : "failed", extracted: result, pricecharting_id: pricechartingId, finish,
     }).eq("id", draftId);

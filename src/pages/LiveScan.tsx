@@ -58,7 +58,7 @@ const sessionEntry = (t: LiveTile) => {
     number: c?.number ?? null, set: c?.set ?? null, parallel: c ? parallelOf(c.name) : null, language: t.language,
     candidateCount: t.candidates.length, productId: c?.productId ?? null, savedCardId: t.savedCardId,
     candidates: t.candidates, selectedId: t.selectedId, matchLevel: t.matchLevel, needsConfirmation: !!t.needsConfirmation,
-    printed: t.printed,
+    printed: t.printed, slab: t.slab ?? null,
   };
 };
 
@@ -145,7 +145,7 @@ export default function LiveScan() {
         id: s.priceCheckId, kind: "card", status: s.productId || s.price != null ? "done" : "nomatch", preview: null, imagePath: s.imagePath,
         candidates, selectedId: s.selectedId !== undefined ? s.selectedId : s.productId ?? null, language: s.language ?? null,
         savedCardId: s.savedCardId ?? null, at: s.at, matchLevel: s.matchLevel, needsConfirmation: false,
-        printed: s.printed,
+        printed: s.printed, slab: s.slab ?? null,
       };
     });
     setTiles(restored);
@@ -326,6 +326,7 @@ export default function LiveScan() {
       const tile: LiveTile = {
         id, kind: "card", status: sel ? "done" : "nomatch", preview, imagePath: path, candidates, selectedId: sel?.productId ?? null,
         language, savedCardId: null, at: Date.now(), matchLevel: data.matchLevel, needsConfirmation: !!data.needsConfirmation, printed: data.identification?.best,
+        slab: data.identification?.slab ? { ...data.identification.slab, rung: data.identification.rung ?? null } : null,
       };
       if (data.needsConfirmation) {
         setPendingTile(tile);

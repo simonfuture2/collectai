@@ -70,3 +70,20 @@ export function toQueue(items: unknown): QueueItem[] {
 
 export const cleanCardName = (name: string) => name.replace(/\[[^\]]*\]/g, "").replace(/#\s*\S+/g, "").replace(/\s+/g, " ").trim();
 export const numberOfTotal = (number?: string | null, total?: string | null) => number ? `${number}${total ? `/${total}` : ""}` : "";
+
+/** Words for the two camera steps and the turn-over step; a graded slab is photographed in its case, label included. */
+export const COLLECT_TEXT = {
+  card: { ready: "Put your card on a flat table in a bright room. Take it out of the sleeve if you can.", front: "Take a photo of the FRONT.", back: "Take a photo of the BACK.", flip: "Now turn the card over.", check: "Is the whole card sharp and easy to see?" },
+  slab: { ready: "Put your slab on a flat table in a bright room. Keep it in its case.", front: "Take a photo of the FRONT of the slab, label included", back: "Now take the BACK of the slab", flip: "Now turn the slab over.", check: "Is the whole slab sharp and easy to see, label included?" },
+} as const;
+export const collectText = (isSlab: boolean) => (isSlab ? COLLECT_TEXT.slab : COLLECT_TEXT.card);
+
+/** After adding: a slab is already graded, so nothing promises a grade estimate. */
+export function addedText(isSlab: boolean, outcome: { kind: "studying" } | { kind: "credits" } | { kind: "notStarted"; reason: string } | null): string {
+  const what = isSlab ? "full analysis" : "grade estimate";
+  if (outcome?.kind === "studying") return isSlab
+    ? "Added! We're checking recent sales for your slab's grade. This takes about a minute."
+    : "Added! We're studying your card for a grade estimate. This takes about a minute.";
+  if (outcome?.kind === "credits") return `Added! You're out of credits, so the ${what} hasn't started. Open the card and tap Run full analysis when you're ready.`;
+  return `Added! The ${what} couldn't start${outcome?.kind === "notStarted" ? `: ${outcome.reason}` : "."} Open the card and tap Run full analysis to try again.`;
+}

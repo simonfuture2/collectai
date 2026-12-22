@@ -11,9 +11,16 @@ const OLD_RANKING = ["groupParallels", "languageBoost", "parallelLabel", "baseKe
 test("price-check and verify-collect-photos import the same shared matching modules", () => {
   for (const f of SCAN_FUNCTIONS) {
     const src = read(f);
-    assert.match(src, /import \{[^}]*\blookupPrintedCard\b[^}]*\} from "\.\.\/_shared\/cardLookup\.ts"/, f);
+    assert.match(src, /import \{[^}]*\blookupScannedCard\b[^}]*\} from "\.\.\/_shared\/cardLookup\.ts"/, f);
     assert.match(src, /from "\.\.\/_shared\/cardMatching\.ts"/, f);
   }
+});
+
+test("the slab-aware lookup only ever matches through the shared printed-text lookup", () => {
+  const src = read("./cardLookup.ts");
+  const body = src.slice(src.indexOf("export async function lookupScannedCard"));
+  assert.match(body, /if \(!slab\) return \{ \.\.\.\(await lookupPrintedCard\(card, admin, mark\)\), reading: card \};/); // raw cards: unchanged
+  assert.equal(/searchCatalogCandidates|searchProducts|fetchProductById/.test(body), false);
 });
 
 test("nothing in the scan path uses the old name-word ranking", () => {

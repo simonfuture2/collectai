@@ -2,6 +2,7 @@
 // stored list first, live PriceCharting/SportsCardsPro only when the stored list has no selectable match.
 // deno-lint-ignore-file no-explicit-any
 import { fetchProductById, normalizeLadder, scoreSetName, searchCatalogCandidates, searchProducts, type PriceLadder } from "./pricecharting.ts";
+import { labelReading, pickSlabOption, slabFinishLabel, type SlabRead } from "./slabLabel.ts";
 import { belongsToGame, finishOf, GAME_CATEGORIES, matchLevel, matchingOptions, normalizeGame, normalizeNumber, productNumber, type MatchLevel, type PrintedCard } from "./cardMatching.ts";
 
 export const MAX_CANDIDATES = 8;
@@ -70,4 +71,28 @@ export async function lookupPrintedCard(
   const selected = picked ? candidates.find(c => c.productId === picked.productId) ?? null : null;
   mark("rank_ms", t);
   return { category, candidates, selected, level, needsConfirmation: candidates.length > 0 && !selected, source, liveCalls };
+}
+
+/**
+ * Lookup for a scanned photo. A raw card goes straight to lookupPrintedCard, unchanged.
+ * A slab is looked up by its label first and by the card image second, and the label's finish picks the entry.
+ */
+export async function lookupScannedCard(
+  card: PrintedCard & { slab?: SlabRead | null }, admin: any, mark: (step: string, since: number) => void = () => {},
+): Promise<LookupResult & { reading: PrintedCard }> {
+  const slab = card.slab ?? null;
+  if (!slab) return { ...(await lookupPrintedCard(card, admin, mark)), reading: card };
+  let reading: PrintedCard = labelReading(card, slab);
+  let found = await lookupPrintedCard(reading, admin, mark);
+  const byImage: PrintedCard = { ...card, variant: reading.variant };
+  if (found.level === "NONE" && (byImage.name !== reading.name || (byImage.collector_number ?? "") !== (reading.collector_number ?? ""))) {
+    const second = await lookupPrintedCard(byImage, admin, mark);
+    if (second.level !== "NONE") { found = second; reading = byImage; }
+  }
+  let selected = found.selected;
+  if (!selected && found.level === "EXACT") selected = pickSlabOption(found.candidates, slab);
+  const candidates = found.candidates.map(c =>
+    c.productId === selected?.productId ? { ...c, parallel: slabFinishLabel(c.parallel ?? finishOf(c.name), slab) } : c);
+  selected = selected ? candidates.find(c => c.productId === selected!.productId) ?? null : null;
+  return { ...found, candidates, selected, needsConfirmation: candidates.length > 0 && !selected, reading };
 }

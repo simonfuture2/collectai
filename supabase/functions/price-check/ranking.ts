@@ -1,12 +1,12 @@
 // Pure slab and language reading rules for price-check (no I/O). Matching lives in _shared/cardMatching.ts.
 import { rungForGrade, type LadderKey } from "../_shared/pcValuation.ts";
 
-export type Slab = { company?: string | null; grade?: string | number | null; label?: string | null } | null | undefined;
+export type Slab = { company?: string | null; grade?: string | number | null; label?: string | null; special?: string | null } | null | undefined;
 
 /** Ladder rung for a slab read off the photo; null when not a slab or no matching rung. */
 export function slabRung(slab: Slab): LadderKey | null {
   if (!slab?.company || slab.grade === null || slab.grade === undefined || slab.grade === "") return null;
-  const r = rungForGrade(slab.company, slab.grade, slab.label ?? null);
+  const r = rungForGrade(slab.company, slab.grade, slab.special || slab.label || null);
   return r === "ungraded" ? null : r;
 }
 

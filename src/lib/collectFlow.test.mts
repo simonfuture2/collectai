@@ -57,3 +57,13 @@ test("each side keeps an untouched copy next to the saved photo", async () => {
   assert.equal(originalPhotoPath("u1", "d1", "front"), "u1/collect-d1/front_original.jpg");
   assert.equal(originalPhotoPath("u1", "d1", "back"), "u1/collect-d1/back_original.jpg");
 });
+
+test("a slab gets its own step wording and no grade-estimate promise", async () => {
+  const { collectText, addedText } = await import("./collectFlow.ts");
+  assert.equal(collectText(true).front, "Take a photo of the FRONT of the slab, label included");
+  assert.equal(collectText(true).back, "Now take the BACK of the slab");
+  assert.equal(collectText(false).front, "Take a photo of the FRONT.");
+  assert.doesNotMatch(addedText(true, { kind: "studying" }), /grade estimate/);
+  assert.match(addedText(false, { kind: "studying" }), /grade estimate/);
+  assert.match(addedText(true, { kind: "credits" }), /full analysis hasn't started/);
+});

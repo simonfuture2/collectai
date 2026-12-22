@@ -138,8 +138,9 @@ async function runEnrichment(params: {
   knownGrade?: { company: string; numeric: number; label?: string; cert_number?: string | null };
   supabaseAdmin: ReturnType<typeof createClient>;
   identityHint?: Record<string, unknown>;
+  skipPreGrade?: boolean;
 }) {
-  const { cardId, userId, images, category, fastScan, knownGrade, supabaseAdmin } = params;
+  const { cardId, userId, images, category, fastScan, knownGrade, skipPreGrade, supabaseAdmin } = params;
 
   console.log(`[enrich-card] start card=${cardId} fastScan=${fastScan} knownGrade=${knownGrade ? `${knownGrade.company} ${knownGrade.numeric}` : "no"}`);
 
@@ -202,6 +203,7 @@ async function runEnrichment(params: {
     fastScan,
     knownGrade,
     identityHint,
+    skipPreGrade,
   });
 
   if (!identification?.card_name) {
@@ -439,6 +441,7 @@ serve(async (req) => {
         category: resolvedCategory,
         fastScan: fastScan === true,
         knownGrade: knownGrade || undefined,
+        skipPreGrade: body?.skipPreGrade === true && !!knownGrade,
         supabaseAdmin,
         identityHint: hint ? {
           card_name: hint.name ?? null, card_number: hint.number ?? null,

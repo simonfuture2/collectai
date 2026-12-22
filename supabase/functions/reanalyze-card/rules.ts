@@ -33,3 +33,10 @@ export function analysisImages(frontUrl: string, backUrl: string): { label: "Fro
   if (!frontUrl || !backUrl) throw new Error("Full analysis needs the front and the back photo");
   return [{ label: "Front", url: frontUrl }, { label: "Back", url: backUrl }];
 }
+
+/** A slab's grade read from its label; full analysis prices this grade instead of estimating one. */
+export function knownGradeOf(c: { grading_company?: string | null; grade_numeric?: number | string | null; grading_cert_number?: string | null; ai_analysis?: { confirmedGrade?: { label?: string | null } | null } | null }) {
+  const numeric = c.grade_numeric === null || c.grade_numeric === undefined || c.grade_numeric === "" ? NaN : Number(c.grade_numeric);
+  if (!c.grading_company || !Number.isFinite(numeric)) return null;
+  return { company: c.grading_company, numeric, label: c.ai_analysis?.confirmedGrade?.label || undefined, cert_number: c.grading_cert_number ?? null };
+}

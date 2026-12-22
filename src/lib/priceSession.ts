@@ -8,6 +8,7 @@ export type SessionCheck = {
   candidates?: PriceCandidate[]; selectedId?: number | null; matchLevel?: "EXACT" | "PARTIAL" | "NONE";
   needsConfirmation?: boolean;
   printed?: { name?: string; collector_number?: string; set_total?: string; set?: string; variant?: string };
+  slab?: import("@/components/live/types").TileSlab | null;
 };
 
 const KEY = "pc_session";

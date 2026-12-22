@@ -8,7 +8,9 @@ import { normalizeLadder, searchCatalogCandidates } from "../_shared/pricecharti
 import { buildChaseFromCatalog } from "../_shared/sealed.ts";
 import { classifyScan, rejectionText, scanSchema, SCAN_MODEL, SCAN_PROMPT } from "../_shared/scanRejection.ts";
 import { normLanguage, slabRung, type Slab } from "./ranking.ts";
-import { lookupPrintedCard, MAX_CANDIDATES, type LookupCandidate } from "../_shared/cardLookup.ts";
+import { lookupScannedCard, MAX_CANDIDATES, type LookupCandidate } from "../_shared/cardLookup.ts";
+import { checkSlab } from "../_shared/slabChecks.ts";
+import { certLookupUrl, type SlabRead } from "../_shared/slabLabel.ts";
 import { matchLevel, productNumber, samePrinting, MATCH_NONE_TEXT, type PrintedCard } from "../_shared/cardMatching.ts";
 
 const HOURLY_LIMIT = 100;
@@ -115,15 +117,22 @@ Deno.serve(async (req) => {
     return json({ rejected: true, reason, message, error: message });
   }
   // Alternates come only from the catalog, never from the model.
-  const readings: Reading[] = [verdict.card as Reading];
-  const best = readings[0];
+  // A slab: PSA's own record (when a token is set) wins over the label read, then the label decides the card.
+  const slabRead = (verdict.card.slab ?? null) as SlabRead | null;
+  const slabCheck = slabRead && !lab ? await checkSlab(admin, userId, slabRead, "price-check") : null;
+  const scanned = { ...verdict.card, slab: slabCheck?.slab ?? slabRead };
   // The chosen game is a hint, never authority to override the photo's game.
   void catInput;
   void langHint;
-  const { category, candidates, selected, level, needsConfirmation, source, liveCalls } = await lookupPrintedCard(best, admin, mark);
+  const { category, candidates, selected, level, needsConfirmation, source, liveCalls, reading } = await lookupScannedCard(scanned, admin, mark);
+  const readings: Reading[] = [{ ...reading, slab: scanned.slab } as Reading];
+  const best = readings[0];
   const language = normLanguage(best.language);
-  const slab = best.slab && typeof best.slab === "object" ? best.slab : null;
-  const rung = slabRung(slab);
+  const rung = slabRung(scanned.slab);
+  const slab = scanned.slab ? {
+    ...scanned.slab, finish: selected?.parallel ?? null,
+    verify_url: certLookupUrl(scanned.slab.company, scanned.slab.cert_number), duplicate_card_id: slabCheck?.duplicateCardId ?? null,
+  } : null;
 
   // 5. Save
   t = performance.now();

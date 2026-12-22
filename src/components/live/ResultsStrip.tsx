@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, X } from "lucide-react";
-import { finishOf, ungradedPrice } from "@/lib/priceLadder";
+import { ungradedPrice } from "@/lib/priceLadder";
+import { slabTitle } from "@/lib/slabLabel";
 import { flagFor } from "@/lib/liveDetect";
 import { TRAY_LIMIT } from "@/lib/priceSession";
-import { selectedOf, type LiveTile } from "./types";
+import { selectedOf, type LiveTile, slabPrice, tileFinish } from "./types";
 
 const money = (n: number) => `$${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -26,7 +27,7 @@ function useCountUp(target: number) {
 }
 
 export const tileValue = (t: LiveTile) =>
-  t.kind === "sealed" ? t.sealed?.price ?? 0 : ungradedPrice(selectedOf(t)?.ladder) ?? 0;
+  t.kind === "sealed" ? t.sealed?.price ?? 0 : t.slab ? slabPrice(t, selectedOf(t)) ?? 0 : ungradedPrice(selectedOf(t)?.ladder) ?? 0;
 
 /** The tray. `vertical` stacks the cards in a column (landscape); otherwise they sit in a row. */
 export default function ResultsStrip({ tiles, onOpen, onRemove, vertical = false }: {
@@ -54,7 +55,8 @@ export default function ResultsStrip({ tiles, onOpen, onRemove, vertical = false
 function Tile({ t, wide, onOpen, onRemove }: { t: LiveTile; wide: boolean; onOpen: (t: LiveTile) => void; onRemove: (t: LiveTile) => void }) {
   const c = selectedOf(t);
   const raw = ungradedPrice(c?.ladder);
-  const finish = c ? finishOf(c.name) : null;
+  const finish = c ? tileFinish(t, c) : null;
+  const graded = t.slab ? slabPrice(t, c) : null;
   const flag = flagFor(t.language);
   const name = t.kind === "sealed" ? t.sealed?.name : c?.name.replace(/\[[^\]]*\]/g, "").replace(/#\s*\S+/g, "").replace(/\s+/g, " ").trim();
   return (
@@ -78,7 +80,7 @@ function Tile({ t, wide, onOpen, onRemove }: { t: LiveTile; wide: boolean; onOpe
               </div>
               <p className="truncate text-[10px] cam-muted">{t.kind === "sealed" ? t.sealed?.set : c?.set}</p>
               <p className="font-numeric text-sm font-bold leading-tight">
-                {t.kind === "sealed" ? (t.sealed?.price != null ? money(t.sealed.price) : "—") : raw != null ? `Raw ${money(raw)}` : "Raw —"}
+                {t.kind === "sealed" ? (t.sealed?.price != null ? money(t.sealed.price) : "—") : t.slab ? `${slabTitle(t.slab)} ${graded != null ? money(graded) : "—"}` : raw != null ? `Raw ${money(raw)}` : "Raw —"}
               </p>
               {t.kind === "card" && t.candidates.length > 1 && <p className="text-[9px] cam-muted">+{t.candidates.length - 1} matches</p>}
             </>

@@ -4,7 +4,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { z } from "npm:zod@3";
-import { PRICE_ONLY_UPGRADE_CREDITS, FREE_SCANS_PER_HOUR, PRO_SCANS_PER_HOUR, billingFor, isProAccess, hasBothSides, analysisImages } from "./rules.ts";
+import { PRICE_ONLY_UPGRADE_CREDITS, FREE_SCANS_PER_HOUR, PRO_SCANS_PER_HOUR, billingFor, isProAccess, hasBothSides, analysisImages, knownGradeOf } from "./rules.ts";
 
 const json = (b: unknown, status = 200) =>
   new Response(JSON.stringify(b), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
@@ -43,7 +43,7 @@ Deno.serve(async (req) => {
     const supabaseAdmin = createClient(supabaseUrl, serviceKey);
     const { data: card, error: cardErr } = await supabaseAdmin
       .from("cards")
-      .select("id, user_id, image_url, back_image_url, category, analysis_depth, analysis_status, analysis_started_at, card_name, card_set, card_number, variant, pricecharting_id")
+      .select("id, user_id, image_url, back_image_url, category, analysis_depth, analysis_status, analysis_started_at, card_name, card_set, card_number, variant, pricecharting_id, grading_company, grade_numeric, grading_cert_number")
       .eq("id", cardId)
       .maybeSingle();
     if (cardErr || !card) {
@@ -147,6 +147,8 @@ Deno.serve(async (req) => {
           cardId, images: analysisImages(signedUrl, backSignedUrl),
           category: card.category || "Trading Card", fastScan: false,
           identityHint: ladderMatch, pricechartingId: isUpgrade ? card.pricecharting_id : undefined,
+          // A graded slab already has its grade: price that grade and skip the AI grade estimate.
+          knownGrade: knownGradeOf(card as any) ?? undefined, skipPreGrade: !!knownGradeOf(card as any),
         }),
       });
       dispatched = res.ok;

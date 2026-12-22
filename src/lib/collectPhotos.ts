@@ -18,7 +18,7 @@ export async function createDraft(start: { pricecharting_id: number | null; fini
  * Keeps the untouched photo, then asks where the card is in it and which way up it goes.
  * Throws with a sentence the screen can show; nothing is swallowed.
  */
-export async function readDraftPhoto(userId: string, d: CollectDraft, side: Side, original: Blob): Promise<{ box_2d: unknown; rotation_needed: number }> {
+export async function readDraftPhoto(userId: string, d: CollectDraft, side: Side, original: Blob): Promise<{ box_2d: unknown; rotation_needed: number; is_slab: boolean }> {
   const up = await supabase.storage.from("card-images")
     .upload(originalPhotoPath(userId, d.id, side), original, { contentType: original.type || "image/jpeg", upsert: true });
   if (up.error) throw new Error("Couldn't save your photo. Check your connection and try again.");
@@ -29,7 +29,7 @@ export async function readDraftPhoto(userId: string, d: CollectDraft, side: Side
     if (ctx) { try { const body = await ctx.clone().json(); if (typeof body?.error === "string") message = body.error; } catch { /* not JSON */ } }
     throw new Error(message);
   }
-  return { box_2d: data?.box_2d ?? null, rotation_needed: Number(data?.rotation_needed) || 0 };
+  return { box_2d: data?.box_2d ?? null, rotation_needed: Number(data?.rotation_needed) || 0, is_slab: data?.is_slab === true };
 }
 
 /** Uploads one side (the cropped, upright photo the user approved) and records it on the draft. Throws on any failure; nothing is swallowed. */
